@@ -163,7 +163,7 @@ test('public API and staff queue filter support the new schedule and multiple sp
   freshState();
   const app = createApp();
   const server = await new Promise((resolve) => {
-    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+    const instance = app.listen(0, '0.0.0.0', () => resolve(instance));
   });
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
