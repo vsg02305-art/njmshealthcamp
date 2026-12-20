@@ -39,6 +39,7 @@ import {
   retryNotification,
 } from './notifications.js';
 import { buildTemplateCsv, importCsv } from './csv.js';
+import { getWhatsAppSettings, normalizeWhatsAppNumber } from './whatsapp.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -115,6 +116,7 @@ function staffOverview(state) {
       })),
     event: EVENT,
     notificationProvider: publicProviderStatus(),
+    whatsapp: getWhatsAppSettings(state),
     sourceLabels: SOURCE_LABELS,
     statusLabels: STATUS_LABELS,
   };
@@ -238,6 +240,23 @@ export function createApp() {
       return res.status(400).json({ error: result.errors[0], errors: result.errors });
     }
     return res.json(staffOverview(state));
+  });
+
+  app.put('/api/staff/whatsapp', requireStaff, (req, res) => {
+    const state = getState();
+    const body = req.body || {};
+    const normalized = normalizeWhatsAppNumber(body.number);
+    if (!normalized.ok) return res.status(400).json({ error: normalized.error });
+    const current = getWhatsAppSettings(state);
+    const nextNumber = normalized.number === undefined ? current.number : normalized.number;
+    const nextAutoSend = body.autoSend === undefined ? current.autoSend : Boolean(body.autoSend);
+    state.whatsapp = { number: nextNumber, autoSend: nextAutoSend };
+    save();
+    return res.json({
+      whatsapp: getWhatsAppSettings(state),
+      notificationProvider: publicProviderStatus(),
+      overview: staffOverview(state),
+    });
   });
 
   app.put('/api/staff/state', requireStaff, (req, res) => {
