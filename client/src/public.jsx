@@ -6,7 +6,7 @@ import SpecialtyMultiSelect from './SpecialtyMultiSelect.jsx';
 const CONFIRM_KEY = 'njms-last-registration';
 
 const FALLBACK_EVENT = {
-  title: 'NJMS Arogya ENT Health Camp 2026',
+  title: 'NJMS Arogya Health Camp 2026',
   programme: 'Arogya Seva Abhiyan',
   memorial: 'Held in pious memory of Late Smt. Sushiladevi Gopaladasji Daga',
   organiser: {
