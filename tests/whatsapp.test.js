@@ -35,6 +35,9 @@ test('client ships the iOS zoom lock markup and CSS', () => {
   assert.match(html, /passive: false/);
   const css = fs.readFileSync(new URL('../client/src/styles.css', import.meta.url), 'utf8');
   assert.match(css, /touch-action:\s*pan-x pan-y/);
+  const staff = fs.readFileSync(new URL('../client/src/staff.jsx', import.meta.url), 'utf8');
+  assert.match(staff, /WhatsApp Notifications/);
+  assert.match(staff, /\/api\/staff\/whatsapp/);
 });
 
 test('staff saves WhatsApp number and registration sends automatically through Twilio', async (t) => {
