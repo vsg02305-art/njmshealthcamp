@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest, formatDateTime, formatTime, usePolling } from './api.js';
 import SpecialtyMultiSelect from './SpecialtyMultiSelect.jsx';
@@ -367,6 +367,8 @@ export function RegistrationPage() {
   const [formError, setFormError] = useState('');
   const [duplicate, setDuplicate] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [specialtyOpen, setSpecialtyOpen] = useState(false);
+  const specialtyBoxRef = useRef(null);
 
   const slots = boot?.slots || [];
   const selectedSlotData = slots.find((s) => s.id === selectedSlot) || null;
@@ -376,6 +378,22 @@ export function RegistrationPage() {
     const slot = slots.find((s) => s.id === selectedSlot);
     if (!slot || slot.full || (boot && !boot.state.registrationOpen)) setSelectedSlot('');
   }, [slots, selectedSlot, boot]);
+
+  useEffect(() => {
+    if (!specialtyOpen) return undefined;
+    function handlePointerDown(event) {
+      if (specialtyBoxRef.current && !specialtyBoxRef.current.contains(event.target)) setSpecialtyOpen(false);
+    }
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') setSpecialtyOpen(false);
+    }
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [specialtyOpen]);
 
   if (loading) return <LoadingBlock label="Loading camp registration…" />;
   if (error) return <PublicError error={error} onRetry={refresh} />;
@@ -392,6 +410,16 @@ export function RegistrationPage() {
       setForm((f) => ({ ...f, [key]: value }));
       if (fieldErrors[key]) setFieldErrors((fe) => ({ ...fe, [key]: undefined }));
     };
+  }
+
+  function toggleSpecialty(id) {
+    setForm((f) => ({
+      ...f,
+      specialties: f.specialties.includes(id)
+        ? f.specialties.filter((item) => item !== id)
+        : [...f.specialties, id],
+    }));
+    if (fieldErrors.specialty) setFieldErrors((fe) => ({ ...fe, specialty: undefined }));
   }
 
   async function handleSubmit(e) {
@@ -415,7 +443,7 @@ export function RegistrationPage() {
     const address = form.address.trim();
     if (!address) clientErrors.address = 'Residential address is required.';
     else if (address.length < 5) clientErrors.address = 'Please enter a full residential address.';
-    if (!form.specialties.length) clientErrors.specialty = 'Select at least one preferred specialty / department.';
+    if (!form.specialties || form.specialties.length === 0) clientErrors.specialty = 'Select at least one preferred specialty.';
 
     if (Object.keys(clientErrors).length > 0) {
       setFieldErrors(clientErrors);
@@ -609,17 +637,87 @@ export function RegistrationPage() {
                     disabled={!formActive || submitting}
                   />
                 </Field>
-                <SpecialtyMultiSelect
-                  idPrefix="reg"
-                  specialties={specialties}
-                  value={form.specialties}
-                  onChange={(next) => {
-                    setForm((f) => ({ ...f, specialties: next }));
-                    if (fieldErrors.specialty) setFieldErrors((fe) => ({ ...fe, specialty: undefined }));
-                  }}
-                  disabled={!formActive || submitting}
+                <Field
+                  label="Preferred Specialty / Department (select one or more)"
+                  htmlFor="reg-specialty"
+                  required
                   error={fieldErrors.specialty}
-                />
+                  hint="Choose one or more departments — the same token works for all selected consultations."
+                  full
+                >
+                  <div className="multi-select" ref={specialtyBoxRef}>
+                    <button
+                      type="button"
+                      id="reg-specialty"
+                      className={`multi-select-trigger${specialtyOpen ? ' open' : ''}`}
+                      aria-haspopup="true"
+                      aria-expanded={specialtyOpen}
+                      aria-controls="reg-specialty-panel"
+                      disabled={!formActive || submitting}
+                      onClick={() => setSpecialtyOpen((open) => !open)}
+                    >
+                      <span className="multi-select-value">
+                        {form.specialties.length > 0
+                          ? `${form.specialties.length} department${form.specialties.length === 1 ? '' : 's'} selected`
+                          : 'Select department(s)'}
+                      </span>
+                      <span className="multi-select-chevron" aria-hidden="true">
+                        ▾
+                      </span>
+                    </button>
+                    {specialtyOpen && (
+                      <div
+                        id="reg-specialty-panel"
+                        className="multi-select-panel"
+                        role="group"
+                        aria-label="Preferred Specialty / Department"
+                      >
+                        <div className="multi-select-options">
+                          {specialties.map((sp) => {
+                            const checked = form.specialties.includes(sp.id);
+                            return (
+                              <label key={sp.id} className={`multi-select-option${checked ? ' checked' : ''}`}>
+                                <input
+                                  type="checkbox"
+                                  name="reg-specialties"
+                                  aria-label={`${sp.formLabel} — ${sp.doctor}`}
+                                  value={sp.id}
+                                  checked={checked}
+                                  onChange={() => toggleSpecialty(sp.id)}
+                                  disabled={!formActive || submitting}
+                                />
+                                <span>
+                                  <strong>{sp.formLabel}</strong>
+                                  <small>{sp.doctor}</small>
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <div className="multi-select-footer">
+                          <span className="small muted">
+                            {form.specialties.length} selected
+                          </span>
+                          <button type="button" className="btn btn-outline btn-sm" onClick={() => setSpecialtyOpen(false)}>
+                            Done
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  {form.specialties.length > 0 && (
+                    <div className="selected-specialties" aria-live="polite">
+                      {form.specialties.map((id) => {
+                        const sp = specialties.find((s) => s.id === id);
+                        return sp ? (
+                          <span className="selected-pill" key={id}>
+                            {sp.formLabel}
+                          </span>
+                        ) : null;
+                      })}
+                    </div>
+                  )}
+                </Field>
                 <Field label="Residential Address" htmlFor="reg-address" required error={fieldErrors.address} full>
                   <textarea
                     id="reg-address"
@@ -663,6 +761,7 @@ export function RegistrationPage() {
               </p>
             </div>
           </form>
+
         </div>
       </section>
     </PublicShell>
@@ -734,7 +833,7 @@ export function ConfirmationPage() {
                     <dd>{reg.slotLabel}</dd>
                   </div>
                   <div>
-                    <dt>Specialty</dt>
+                    <dt>Preferred Specialties</dt>
                     <dd>{reg.specialtyLabel}</dd>
                   </div>
                   <div>

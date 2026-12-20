@@ -2,69 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=0, viewport-fit=cover"
-    />
-    <script>
-      // Hard lock against pinch, double-tap and gesture zoom on iOS Safari.
-      // iOS ignores user-scalable=no in the viewport meta, so we also cancel
-      // gesture/touch events in the capture phase with non-passive listeners.
-      (function () {
-        var doc = document;
-        var block = function (event) {
-          if (event.cancelable !== false) event.preventDefault();
-        };
-        var blockMultiTouch = function (event) {
-          if (event.touches && event.touches.length > 1) block(event);
-        };
-
-        ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (type) {
-          window.addEventListener(type, block, { capture: true, passive: false });
-          doc.addEventListener(type, block, { capture: true, passive: false });
-        });
-
-        ['touchstart', 'touchmove'].forEach(function (type) {
-          window.addEventListener(type, blockMultiTouch, { capture: true, passive: false });
-          doc.addEventListener(type, blockMultiTouch, { capture: true, passive: false });
-        });
-
-        // Cancel double-tap zoom (two quick taps at roughly the same spot)
-        // without blocking quick taps on different buttons.
-        var lastTap = { time: 0, x: 0, y: 0 };
-        doc.addEventListener(
-          'touchend',
-          function (event) {
-            var now = Date.now();
-            var touch = event.changedTouches && event.changedTouches[0];
-            var x = touch ? touch.clientX : 0;
-            var y = touch ? touch.clientY : 0;
-            if (now - lastTap.time <= 350 && Math.abs(x - lastTap.x) < 30 && Math.abs(y - lastTap.y) < 30) {
-              block(event);
-              lastTap.time = 0;
-            } else {
-              lastTap.time = now;
-              lastTap.x = x;
-              lastTap.y = y;
-            }
-          },
-          { capture: true, passive: false },
-        );
-        doc.addEventListener('dblclick', block, { capture: true, passive: false });
-
-        // Stop Safari's pinch gesture recogniser even when it bypasses touch events.
-        doc.addEventListener(
-          'wheel',
-          function (event) {
-            if (event.ctrlKey || event.metaKey) block(event);
-          },
-          { capture: true, passive: false },
-        );
-
-        // Also block two-finger scrolling/zoom gestures on the root element.
-        doc.documentElement.addEventListener('gesturestart', block, { capture: true, passive: false });
-      })();
-    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#6d1220" />
     <meta
       name="description"

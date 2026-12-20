@@ -107,6 +107,38 @@ export async function apiRequest(path, { method = 'GET', body, staff = false, as
   return data;
 }
 
+/** Downloads an authenticated staff file (PDF/XLSX export) and saves it in the browser. */
+export async function downloadStaffFile(path, fallbackName = 'export') {
+  const headers = {};
+  const token = getStaffToken();
+  if (token) headers['x-staff-token'] = token;
+  let res;
+  try {
+    res = await fetch(path, { headers });
+  } catch {
+    throw new ApiError('Unable to reach the camp server. Check your connection and try again.', 0, {});
+  }
+  if (!res.ok) {
+    const contentType = res.headers.get('content-type') || '';
+    const data = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
+    throw new ApiError((data && data.error) || `Export failed with status ${res.status}.`, res.status, data);
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get('content-disposition') || '';
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+  const filename = match ? decodeURIComponent(match[1]) : fallbackName;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return filename;
+}
+
 /** Loads data immediately and optionally re-polls on an interval. */
 export function usePolling(loader, intervalMs = 0) {
   const [data, setData] = useState(null);
