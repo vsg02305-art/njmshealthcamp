@@ -41,7 +41,7 @@ body {
   padding: 0;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  touch-action: manipulation;
+  touch-action: pan-x pan-y;
   overflow-x: clip;
 }
 
@@ -1882,5 +1882,27 @@ textarea {
   .card {
     box-shadow: none;
     border: 1px solid #ccc;
+  }
+}
+
+/* iOS zoom lock: allow panning/scrolling but never pinch, double-tap or focus zoom. */
+html,
+body,
+#root {
+  touch-action: pan-x pan-y;
+  -ms-touch-action: pan-x pan-y;
+  overscroll-behavior-x: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body * {
+  touch-action: pan-x pan-y;
+}
+@supports (-webkit-touch-callout: none) {
+  input,
+  select,
+  textarea,
+  button {
+    font-size: 16px;
   }
 }
