@@ -29,14 +29,24 @@
           doc.addEventListener(type, blockMultiTouch, { capture: true, passive: false });
         });
 
-        // Cancel double-tap (quick consecutive taps).
-        var lastTouchEnd = 0;
+        // Cancel double-tap zoom (two quick taps at roughly the same spot)
+        // without blocking quick taps on different buttons.
+        var lastTap = { time: 0, x: 0, y: 0 };
         doc.addEventListener(
           'touchend',
           function (event) {
             var now = Date.now();
-            if (now - lastTouchEnd <= 350) block(event);
-            lastTouchEnd = now;
+            var touch = event.changedTouches && event.changedTouches[0];
+            var x = touch ? touch.clientX : 0;
+            var y = touch ? touch.clientY : 0;
+            if (now - lastTap.time <= 350 && Math.abs(x - lastTap.x) < 30 && Math.abs(y - lastTap.y) < 30) {
+              block(event);
+              lastTap.time = 0;
+            } else {
+              lastTap.time = now;
+              lastTap.x = x;
+              lastTap.y = y;
+            }
           },
           { capture: true, passive: false },
         );
