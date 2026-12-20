@@ -10,7 +10,7 @@ const PDF_BOTTOM_MARGIN = 42;
 const PDF_COLUMNS = [
   { key: 'token', label: 'Token', width: 36, format: (row) => `#${row.token}` },
   { key: 'patient', label: 'Patient', width: 145, format: (row) => row.patient },
-  { key: 'ageGender', label: 'Age / Gender', width: 50, format: (row) => row.ageGender },
+  { key: 'ageGender', label: 'Age/Gender', width: 50, format: (row) => row.ageGender },
   { key: 'contact', label: 'Contact', width: 82, format: (row) => row.contact },
   { key: 'timeslot', label: 'Timeslot', width: 110, format: (row) => row.timeslot },
   { key: 'specialties', label: 'Specialties', width: 148, format: (row) => row.specialties },
@@ -31,7 +31,7 @@ const EXCEL_COLUMNS = [
   { key: 'address', label: 'Address', width: 38 },
   { key: 'source', label: 'Source', width: 15 },
   { key: 'status', label: 'Status', width: 14 },
-  { key: 'registered', label: 'Registered At', width: 24 },
+  { key: 'registered', label: 'Registered At (IST)', width: 28 },
 ];
 
 function patientSpecialtyIds(patient) {
@@ -42,18 +42,19 @@ function patientSpecialtyIds(patient) {
   return [...new Set(raw.filter(Boolean))];
 }
 
-function formatTimestamp(value) {
+function formatTimestamp(value, { withZone = true } = {}) {
   const date = value ? new Date(value) : new Date();
   if (Number.isNaN(date.getTime())) return '';
   try {
-    return `${date.toLocaleString('en-IN', {
+    const formatted = date.toLocaleString('en-IN', {
       timeZone: 'Asia/Kolkata',
       day: '2-digit',
       month: 'short',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
-    })} IST`;
+    });
+    return withZone ? `${formatted} IST` : formatted;
   } catch {
     return date.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
   }
@@ -81,7 +82,7 @@ function queueRows(patients) {
         address: String(patient.address || ''),
         source: SOURCE_LABELS[patient.source] || String(patient.source || ''),
         status: STATUS_LABELS[patient.status] || String(patient.status || ''),
-        registered: formatTimestamp(patient.createdAt),
+        registered: formatTimestamp(patient.createdAt, { withZone: false }),
       };
     });
 }

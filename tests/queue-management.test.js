@@ -112,7 +112,7 @@ test('staff can export the filtered Patient Queue as PDF and Excel', async (t) =
   const filteredPdf = Buffer.from(await filteredRes.arrayBuffer()).toString('latin1');
   assert.match(filteredPdf, /Asha Patient/);
   assert.doesNotMatch(filteredPdf, /Second Patient/);
-  assert.match(filteredPdf, /Filter: ENT\/Skin/);
+  assert.match(filteredPdf, /Filter: Skin & Hair/);
 
   const xlsxRes = await fetch(`${base}/api/staff/queue/export?format=xlsx&specialty=ent`, { headers });
   assert.equal(xlsxRes.status, 200);
