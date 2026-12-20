@@ -1221,7 +1221,10 @@ function OfflineUpload({ data, perform, busy }) {
           <button type="button" className="btn btn-gold" onClick={downloadTemplate} disabled={downloading}>
             {downloading ? 'Preparing template…' : 'Download CSV Template'}
           </button>
-          <span className="small muted">Required columns: full_name, age, gender, phone, address, specialty, slot</span>
+          <span className="small muted">
+            Required columns: full_name, age, gender, phone, address, specialty, slot. For multiple specialties, separate
+            values with ; (e.g. ent;skin).
+          </span>
         </div>
         {downloadError && (
           <div className="alert alert-error" role="alert" style={{ marginTop: 12 }}>
