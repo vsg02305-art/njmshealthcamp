@@ -1,0 +1,325 @@
+import crypto from 'node:crypto';
+import { getState, save } from './store.js';
+import { EVENT, SLOTS, SPECIALTIES } from './constants.js';
+
+export const CATEGORY_LABELS = {
+  registration_confirmation: 'Registration Confirmation',
+  turn_approaching: 'Turn Approaching',
+  turn_called: 'Turn Called',
+};
+
+export const STATUS_LABELS = {
+  sent: 'Sent',
+  delivered: 'Delivered',
+  manual: 'Send via WhatsApp',
+  failed: 'Failed',
+};
+
+function env(name) {
+  return (process.env[name] || '').trim();
+}
+
+/**
+ * Provider selection, in priority order:
+ *  1. "meta"    — WhatsApp Cloud API (Meta's official free-tier WhatsApp Business API).
+ *                 Enabled by setting WHATSAPP_CLOUD_TOKEN + WHATSAPP_PHONE_NUMBER_ID.
+ *  2. "twilio"  — Twilio SMS/WhatsApp (paid), used when Twilio credentials are present.
+ *  3. "wa_link" — zero-cost mode (default). Every message gets a ready-made
+ *                 https://wa.me/<number>?text=... link that staff can open on any phone
+ *                 with WhatsApp (e.g. the camp's alternate number) and hit send.
+ */
+export function notificationProvider() {
+  const metaToken = env('WHATSAPP_CLOUD_TOKEN');
+  const metaPhoneId = env('WHATSAPP_PHONE_NUMBER_ID');
+  const sid = env('TWILIO_ACCOUNT_SID');
+  const token = env('TWILIO_AUTH_TOKEN');
+  const smsFrom = env('TWILIO_FROM_NUMBER');
+  const whatsappFrom = env('TWILIO_WHATSAPP_FROM');
+
+  const metaPartial = Boolean(metaToken || metaPhoneId);
+  const twilioPartial = Boolean(sid || token || smsFrom || whatsappFrom);
+
+  if (metaToken && metaPhoneId) {
+    return {
+      mode: 'meta',
+      configured: true,
+      manual: false,
+      channels: ['whatsapp'],
+      missing: [],
+      metaToken,
+      metaPhoneId,
+      templateLang: env('WHATSAPP_TEMPLATE_LANGUAGE') || 'en_US',
+    };
+  }
+
+  if (sid && token && (smsFrom || whatsappFrom)) {
+    const channels = [];
+    if (whatsappFrom) channels.push('whatsapp');
+    if (smsFrom) channels.push('sms');
+    return {
+      mode: 'twilio',
+      configured: true,
+      manual: false,
+      channels,
+      missing: metaPartial ? ['WHATSAPP_CLOUD_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'].filter((k) => !env(k)) : [],
+      smsFrom,
+      whatsappFrom,
+      accountSid: sid,
+      authToken: token,
+    };
+  }
+
+  const missing = [];
+  if (metaPartial) {
+    if (!metaToken) missing.push('WHATSAPP_CLOUD_TOKEN');
+    if (!metaPhoneId) missing.push('WHATSAPP_PHONE_NUMBER_ID');
+  }
+  if (twilioPartial) {
+    if (!sid) missing.push('TWILIO_ACCOUNT_SID');
+    if (!token) missing.push('TWILIO_AUTH_TOKEN');
+    if (!smsFrom && !whatsappFrom) missing.push('TWILIO_FROM_NUMBER');
+  }
+  return {
+    mode: 'wa_link',
+    configured: true,
+    manual: true,
+    channels: ['whatsapp'],
+    missing,
+  };
+}
+
+export function publicProviderStatus() {
+  const p = notificationProvider();
+  return {
+    mode: p.mode,
+    configured: p.configured,
+    manual: Boolean(p.manual),
+    channels: p.channels,
+    missing: p.missing,
+    label:
+      p.mode === 'meta'
+        ? 'WhatsApp Cloud API (Meta)'
+        : p.mode === 'twilio'
+          ? 'Twilio SMS/WhatsApp'
+          : 'Free WhatsApp link (wa.me)',
+    note:
+      p.mode === 'meta'
+        ? 'WhatsApp messages are sent automatically through your Meta WhatsApp Business number.'
+        : p.mode === 'twilio'
+          ? 'Messages are sent automatically through Twilio.'
+          : 'No paid provider is configured. Every message gets a one-tap WhatsApp link — open it on any phone (for example the camp alternate number) and send for free from your own WhatsApp.',
+  };
+}
+
+/** Builds an https://wa.me link that opens WhatsApp with the message pre-filled. */
+export function buildWhatsAppLink(phone, message) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
+export function buildMessage(patient, category) {
+  const sp = SPECIALTIES.find((s) => s.id === patient.specialty);
+  const slot = SLOTS.find((s) => s.id === patient.slotId);
+  const specialtyName = sp ? sp.formLabel : patient.specialty;
+  const doctor = sp ? sp.doctor : 'camp doctor';
+  const slotLabel = slot ? slot.label : '';
+  const first = String(patient.name || '').trim().split(/\s+/)[0] || 'Patient';
+
+  if (category === 'registration_confirmation') {
+    return `Namaste ${first}! Your registration for ${EVENT.title} is confirmed. Token #${patient.token}, timeslot ${slotLabel}, ${specialtyName} (${doctor}). ${EVENT.dateShort}, ${EVENT.time}, ${EVENT.venue}. Please carry this token number.`;
+  }
+  if (category === 'turn_called') {
+    return `Token #${patient.token}: ${first}, your turn has been called. Please report to the ${specialtyName} desk (${doctor}) now. ${EVENT.appName}`;
+  }
+  if (category === 'turn_approaching') {
+    return `Token #${patient.token}: ${first}, you are next in line for ${specialtyName} (${doctor}). Please stay near the consultation desk. ${EVENT.appName}`;
+  }
+  return `${EVENT.appName}: update for token #${patient.token}.`;
+}
+
+async function sendViaTwilio({ provider, channel, to, body }) {
+  const from = channel === 'whatsapp' ? provider.whatsappFrom : provider.smsFrom;
+  const fromAddress = channel === 'whatsapp' && !from.startsWith('whatsapp:') ? `whatsapp:${from}` : from;
+  const toAddress = channel === 'whatsapp' && !to.startsWith('whatsapp:') ? `whatsapp:${to}` : to;
+
+  const params = new URLSearchParams({ To: toAddress, From: fromAddress, Body: body });
+  const baseUrl = env('PUBLIC_URL') || env('APP_URL');
+  if (baseUrl) params.set('StatusCallback', `${baseUrl.replace(/\/$/, '')}/api/twilio/status`);
+
+  const res = await fetch(
+    `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(provider.accountSid)}/Messages.json`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${provider.accountSid}:${provider.authToken}`).toString('base64')}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: params.toString(),
+      signal: AbortSignal.timeout(8000),
+    },
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || `Notification provider responded with ${res.status}`);
+  }
+  return data;
+}
+
+/** WhatsApp Cloud API (Meta Graph API) — free tier alternative to Twilio. */
+async function sendViaMeta({ provider, to, body }) {
+  const digits = String(to || '').replace(/\D/g, '');
+  const res = await fetch(
+    `https://graph.facebook.com/v21.0/${encodeURIComponent(provider.metaPhoneId)}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${provider.metaToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: digits,
+        type: 'text',
+        text: { preview_url: false, body },
+      }),
+      signal: AbortSignal.timeout(8000),
+    },
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((data.error && data.error.message) || `WhatsApp Cloud API responded with ${res.status}`);
+  }
+  return { sid: (data.messages && data.messages[0] && data.messages[0].id) || null };
+}
+
+async function deliver(provider, record) {
+  if (provider.mode === 'meta') {
+    const result = await sendViaMeta({ provider, to: record.to, body: record.body });
+    return result.sid || null;
+  }
+  if (provider.mode === 'twilio') {
+    const result = await sendViaTwilio({ provider, channel: record.channel, to: record.to, body: record.body });
+    return result.sid || null;
+  }
+  return null;
+}
+
+/**
+ * Creates an outbox record for every message and attempts delivery.
+ * Never throws: a provider failure is recorded on the outbox row and does not
+ * block registration or queue flow.
+ */
+export async function dispatchNotification(patient, category, { body, to } = {}) {
+  const state = getState();
+  const provider = notificationProvider();
+  const message = body || buildMessage(patient, category);
+  const recipient = to || patient.phone;
+  const channel = provider.channels[0] || 'whatsapp';
+  const record = {
+    id: crypto.randomUUID(),
+    patientId: patient.id,
+    token: patient.token,
+    patientName: patient.name,
+    to: recipient,
+    channel,
+    provider: provider.mode,
+    category,
+    categoryLabel: CATEGORY_LABELS[category] || category,
+    body: message,
+    link: buildWhatsAppLink(recipient, message),
+    status: 'manual',
+    error: null,
+    providerSid: null,
+    createdAt: new Date().toISOString(),
+    attempts: 0,
+  };
+
+  state.outbox.unshift(record);
+
+  if (provider.manual) {
+    // Zero-cost mode: nothing to send automatically; staff open the wa.me link.
+    record.status = 'manual';
+    record.error = null;
+    if (provider.missing.length) {
+      record.error = `WhatsApp provider setup is incomplete (${provider.missing.join(', ')}). Using free wa.me links instead.`;
+    }
+  } else {
+    record.attempts = 1;
+    record.status = 'sent';
+    try {
+      record.providerSid = await deliver(provider, record);
+      record.status = 'sent';
+      record.error = null;
+    } catch (err) {
+      record.status = 'failed';
+      record.error = err.message || 'Dispatch failed';
+    }
+  }
+  save();
+  return record;
+}
+
+export async function retryNotification(id) {
+  const state = getState();
+  const record = state.outbox.find((r) => r.id === id);
+  if (!record) return null;
+  const provider = notificationProvider();
+  record.link = record.link || buildWhatsAppLink(record.to, record.body);
+  record.provider = provider.mode;
+  if (provider.manual) {
+    record.attempts = (record.attempts || 0) + 1;
+    record.status = 'manual';
+    record.error = provider.missing.length
+      ? `WhatsApp provider setup is incomplete (${provider.missing.join(', ')}). Using free wa.me links instead.`
+      : null;
+  } else {
+    record.attempts = (record.attempts || 0) + 1;
+    try {
+      const sid = await deliver(provider, record);
+      record.status = 'sent';
+      record.providerSid = sid || record.providerSid;
+      record.error = null;
+    } catch (err) {
+      record.status = 'failed';
+      record.error = err.message || 'Dispatch failed';
+    }
+  }
+  record.updatedAt = new Date().toISOString();
+  save();
+  return record;
+}
+
+/** Marks a manual (wa.me) message as sent once staff confirm they pressed send in WhatsApp. */
+export function markNotificationSent(id) {
+  const state = getState();
+  const record = state.outbox.find((r) => r.id === id);
+  if (!record) return null;
+  if (record.status === 'manual') {
+    record.status = 'sent';
+    record.markedSentAt = new Date().toISOString();
+    record.updatedAt = new Date().toISOString();
+    save();
+  }
+  return record;
+}
+
+/** Twilio delivery-status webhook: updates outbox rows when the carrier confirms delivery. */
+export function applyDeliveryStatus({ messageSid, messageStatus, errorMessage }) {
+  const state = getState();
+  const record = state.outbox.find((r) => r.providerSid && r.providerSid === messageSid);
+  if (!record) return null;
+  const status = String(messageStatus || '').toLowerCase();
+  if (status === 'delivered') {
+    record.status = 'delivered';
+    record.error = null;
+  } else if (status === 'failed' || status === 'undelivered') {
+    record.status = 'failed';
+    record.error = errorMessage || `Carrier reported ${status}.`;
+  } else if (status === 'sent') {
+    record.status = 'sent';
+  }
+  record.updatedAt = new Date().toISOString();
+  save();
+  return record;
+}
