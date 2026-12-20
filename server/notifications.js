@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { getState, save } from './store.js';
-import { EVENT, SLOTS, SPECIALTIES } from './constants.js';
+import { EVENT, SLOTS } from './constants.js';
+import { patientSpecialtiesLabel, patientSpecialtiesDoctor } from './domain.js';
 
 export const CATEGORY_LABELS = {
   registration_confirmation: 'Registration Confirmation',
@@ -118,10 +119,9 @@ export function buildWhatsAppLink(phone, message) {
 }
 
 export function buildMessage(patient, category) {
-  const sp = SPECIALTIES.find((s) => s.id === patient.specialty);
   const slot = SLOTS.find((s) => s.id === patient.slotId);
-  const specialtyName = sp ? sp.formLabel : patient.specialty;
-  const doctor = sp ? sp.doctor : 'camp doctor';
+  const specialtyName = patientSpecialtiesLabel(patient);
+  const doctor = patientSpecialtiesDoctor(patient) || 'camp doctor';
   const slotLabel = slot ? slot.label : '';
   const first = String(patient.name || '').trim().split(/\s+/)[0] || 'Patient';
 

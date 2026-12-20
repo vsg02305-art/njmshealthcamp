@@ -22,6 +22,74 @@ export function specialtyLabel(id) {
   return sp ? `${sp.formLabel} (${sp.doctor})` : '—';
 }
 
+/** All preferred specialties of a patient as an array (older records store only `specialty`). */
+export function patientSpecialties(patient) {
+  const list = Array.isArray(patient && patient.specialties)
+    ? patient.specialties.filter(Boolean)
+    : [];
+  if (list.length) return list;
+  return patient && patient.specialty ? [patient.specialty] : [];
+}
+
+export function specializesIn(patient, specialtyId) {
+  if (!specialtyId) return true;
+  return patientSpecialties(patient).includes(specialtyId);
+}
+
+export function patientSpecialtiesLabel(patient) {
+  const list = patientSpecialties(patient);
+  if (!list.length) return '—';
+  return list.map((id) => {
+    const sp = specialtyById(id);
+    return sp ? sp.formLabel : String(id);
+  }).join(', ');
+}
+
+export function patientSpecialtiesDoctor(patient) {
+  const list = patientSpecialties(patient);
+  const doctors = list.map((id) => {
+    const sp = specialtyById(id);
+    return sp ? sp.doctor : '';
+  }).filter(Boolean);
+  return doctors.length ? doctors.join(', ') : '—';
+}
+
+/**
+ * Accepts one specialty id/label or several (array, or a string separated by
+ * ';', '|', newline or comma). Returns de-duplicated canonical ids.
+ */
+export function normalizeSpecialtyList(value) {
+  const rawList = Array.isArray(value) ? value : [value];
+  const tokens = [];
+  for (const item of rawList) {
+    if (item === null || item === undefined) continue;
+    const text = String(item).trim();
+    if (!text) continue;
+    const whole = normalizeSpecialty(text);
+    if (whole) {
+      tokens.push(whole);
+      continue;
+    }
+    for (const piece of text.split(/[;|\n]+/).map((p) => p.trim()).filter(Boolean)) {
+      const single = normalizeSpecialty(piece);
+      if (single) tokens.push(single);
+      else {
+        for (const part of piece.split(/\s*,\s*/)) {
+          const one = normalizeSpecialty(part);
+          if (one) tokens.push(one);
+          else {
+            for (const sub of part.split(/\s*\/\s*/)) {
+              const two = normalizeSpecialty(sub);
+              if (two) tokens.push(two);
+            }
+          }
+        }
+      }
+    }
+  }
+  return [...new Set(tokens)];
+}
+
 export function normalizeSlotId(value) {
   if (value === null || value === undefined) return null;
   const raw = String(value).trim();
@@ -129,12 +197,12 @@ export function validatePatientInput(input = {}) {
   else if (address.length < 5) errors.push({ field: 'address', message: 'Please enter a full residential address.' });
   else if (address.length > 240) errors.push({ field: 'address', message: 'Address must be under 240 characters.' });
 
-  const specialtyRaw = input.specialty ?? input.department ?? input.preferred_specialty;
-  const specialty = normalizeSpecialty(specialtyRaw);
-  if (!specialty) {
+  const specialtyRaw = input.specialties ?? input.specialty ?? input.department ?? input.preferred_specialty;
+  const specialties = normalizeSpecialtyList(specialtyRaw);
+  if (!specialties.length) {
     errors.push({
       field: 'specialty',
-      message: `Preferred specialty must be one of: ${SPECIALTIES.map((s) => s.formLabel).join(', ')}.`,
+      message: `Select at least one preferred specialty/department: ${SPECIALTIES.map((s) => s.formLabel).join(', ')}.`,
     });
   }
 
@@ -152,7 +220,7 @@ export function validatePatientInput(input = {}) {
     errors,
     value: errors.length
       ? null
-      : { name, age, gender, phone, address, specialty, slotId, symptoms },
+      : { name, age, gender, phone, address, specialty: specialties[0], specialties, slotId, symptoms },
   };
 }
 
@@ -221,7 +289,8 @@ export function summarizeRegistration(patient) {
     slotId: patient.slotId,
     slotLabel: slotLabel(patient.slotId),
     specialtyId: patient.specialty,
-    specialtyLabel: specialtyLabel(patient.specialty),
+    specialties: patientSpecialties(patient),
+    specialtyLabel: patientSpecialtiesLabel(patient),
     status: patient.status,
     createdAt: patient.createdAt,
   };
@@ -247,6 +316,9 @@ export function createPatientRecord(state, data, source) {
     phoneLocal: data.phone.local,
     address: data.address,
     specialty: data.specialty,
+    specialties: Array.isArray(data.specialties) && data.specialties.length
+      ? [...data.specialties]
+      : [data.specialty].filter(Boolean),
     slotId: data.slotId,
     symptoms: data.symptoms || '',
     source,
@@ -282,7 +354,7 @@ export function registerPatient(state, payload, { source = 'online', allowOverfl
     return fail(
       409,
       'duplicate',
-      `This phone number is already registered. Token #${existing.token} · ${slotLabel(existing.slotId)} · ${specialtyLabel(existing.specialty)}`,
+      `This phone number is already registered. Token #${existing.token} · ${slotLabel(existing.slotId)} · ${patientSpecialtiesLabel(existing)}`,
       { existing: summarizeRegistration(existing) },
     );
   }
@@ -319,9 +391,14 @@ export function registrationPayload(patient) {
     address: patient.address,
     symptoms: patient.symptoms,
     specialtyId: patient.specialty,
-    specialtyLabel: sp ? sp.formLabel : patient.specialty,
+    specialties: patientSpecialties(patient),
+    specialtyLabels: patientSpecialties(patient).map((id) => {
+      const item = specialtyById(id);
+      return item ? item.formLabel : String(id);
+    }),
+    specialtyLabel: patientSpecialtiesLabel(patient),
     department: sp ? sp.department : null,
-    doctor: sp ? sp.doctor : null,
+    doctor: patientSpecialtiesDoctor(patient),
     slotId: patient.slotId,
     slotLabel: slot ? slot.label : patient.slotId,
     status: patient.status,
@@ -352,7 +429,7 @@ export function buildPublicStatus(state) {
 
   const current = latest(inProgress);
   const specialties = SPECIALTIES.map((sp) => {
-    const mine = patients.filter((p) => p.specialty === sp.id);
+    const mine = patients.filter((p) => specializesIn(p, sp.id));
     const currentForSpecialty = latest(mine.filter((p) => p.status === 'in-progress'));
     const nextWaiting = lowestToken(mine.filter((p) => p.status === 'waiting'));
     return {
@@ -407,7 +484,7 @@ export function callNextForSpecialty(state, specialtyInput) {
   const specialtyId = normalizeSpecialty(specialtyInput);
   if (!specialtyId) return fail(400, 'invalid_specialty', 'Choose a valid specialty to call the next patient.');
   const sp = specialtyById(specialtyId);
-  const active = state.patients.find((p) => p.specialty === specialtyId && p.status === 'in-progress');
+  const active = state.patients.find((p) => specializesIn(p, specialtyId) && p.status === 'in-progress');
   if (active) {
     return fail(
       409,
@@ -416,7 +493,7 @@ export function callNextForSpecialty(state, specialtyInput) {
       { activeToken: active.token },
     );
   }
-  const nextPatient = lowestToken(state.patients.filter((p) => p.specialty === specialtyId && p.status === 'waiting'));
+  const nextPatient = lowestToken(state.patients.filter((p) => specializesIn(p, specialtyId) && p.status === 'waiting'));
   if (!nextPatient) return fail(404, 'no_waiting_patients', `No patients are waiting for ${sp.short}.`);
 
   nextPatient.status = 'in-progress';
@@ -424,7 +501,7 @@ export function callNextForSpecialty(state, specialtyInput) {
 
   const following = lowestToken(
     state.patients.filter(
-      (p) => p.specialty === specialtyId && p.status === 'waiting' && p.token > nextPatient.token,
+      (p) => specializesIn(p, specialtyId) && p.status === 'waiting' && p.token > nextPatient.token,
     ),
   );
   save();
@@ -442,7 +519,7 @@ export function callSpecificPatient(state, patientId, { ignoreExisting = false }
   }
   const sp = specialtyById(patient.specialty);
   const active = state.patients.find(
-    (p) => p.specialty === patient.specialty && p.status === 'in-progress' && p.id !== patient.id,
+    (p) => p.specialty === patient.specialty && p.status === 'in-progress' && p.id !== patient.id && specializesIn(p, patient.specialty),
   );
   if (active && !ignoreExisting) {
     return fail(
@@ -456,7 +533,7 @@ export function callSpecificPatient(state, patientId, { ignoreExisting = false }
   patient.calledAt = new Date().toISOString();
   const following = lowestToken(
     state.patients.filter(
-      (p) => p.specialty === patient.specialty && p.status === 'waiting' && p.token > patient.token,
+      (p) => p.status === 'waiting' && p.token > patient.token && patientSpecialties(patient).some((id) => specializesIn(p, id)),
     ),
   );
   save();
@@ -488,11 +565,51 @@ export function finishPatient(state, patientId, outcome) {
 export function waitingPatientFor(state, specialtyId, afterToken) {
   return lowestToken(
     state.patients.filter(
-      (p) => p.specialty === specialtyId && p.status === 'waiting' && (afterToken === undefined || p.token > afterToken),
+      (p) => specializesIn(p, specialtyId) && p.status === 'waiting' && (afterToken === undefined || p.token > afterToken),
     ),
   );
 }
 
 export function loadCampState() {
   return getState();
+}
+
+/**
+ * Removes a patient record by id. Works for staff deletion and for the
+ * self-service cancellation from the registration window.
+ */
+export function deletePatient(state, id) {
+  const index = state.patients.findIndex((p) => p.id === id);
+  if (index === -1) return { ok: false, status: 404, code: 'not_found', error: 'Patient record not found.' };
+  const [removed] = state.patients.splice(index, 1);
+  state.outbox = (state.outbox || []).filter((r) => r.patientId !== removed.id);
+  if (removed.status === 'in-progress') {
+    // Nothing else to update: the patient simply leaves the queue.
+  }
+  save();
+  return { ok: true, patient: removed };
+}
+
+/**
+ * Public self-service cancellation: the caller must know both the registered
+ * phone number and the token number, so a stranger cannot delete someone
+ * else's registration just by guessing a phone number.
+ */
+export function cancelRegistrationByPhoneToken(state, { phone, token, id } = {}) {
+  const normalized = normalizePhone(phone);
+  if (!normalized) return { ok: false, status: 400, code: 'invalid', error: 'Enter the 10-digit mobile number used at registration.' };
+  const tokenNumber = Number(token);
+  if (!Number.isInteger(tokenNumber) || tokenNumber < 1) {
+    return { ok: false, status: 400, code: 'invalid', error: 'Enter the token number issued at registration.' };
+  }
+  const patient = state.patients.find(
+    (p) => p.phoneLocal === normalized.local && Number(p.token) === tokenNumber,
+  );
+  if (!patient) {
+    return { ok: false, status: 404, code: 'not_found', error: 'No registration found for that mobile number and token.' };
+  }
+  if (id && patient.id !== id) {
+    return { ok: false, status: 404, code: 'not_found', error: 'No registration found for that mobile number and token.' };
+  }
+  return deletePatient(state, patient.id);
 }

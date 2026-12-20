@@ -16,6 +16,7 @@ import { getState, save } from './store.js';
 import {
   buildPublicStatus,
   callNextForSpecialty,
+  cancelRegistrationByPhoneToken,
   callSpecificPatient,
   findExistingByPhone,
   finishPatient,
@@ -23,6 +24,7 @@ import {
   registrationPayload,
   registerPatient,
   slotAvailability,
+  specializesIn,
   summarizeRegistration,
   totalCapacity,
   updateSlotCapacities,
@@ -39,6 +41,7 @@ import {
   retryNotification,
 } from './notifications.js';
 import { buildTemplateCsv, importCsv } from './csv.js';
+import { buildRosterPdf, buildRosterXlsx, rosterRows } from './export.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -213,6 +216,19 @@ export function createApp() {
     });
   });
 
+  // Self-service delete: registered patients can remove their own entry with phone + token.
+  app.post('/api/public/cancel', (req, res) => {
+    const state = getState();
+    const result = cancelRegistrationByPhoneToken(state, req.body || {});
+    if (!result.ok) {
+      return res.status(result.status).json({ error: result.error, code: result.code });
+    }
+    return res.json({
+      deleted: registrationPayload(result.patient),
+      publicStatus: buildPublicStatus(state),
+    });
+  });
+
   // ---------- staff auth ----------
   app.post('/api/staff/login', (req, res) => {
     const passcode = String((req.body || {}).passcode || '');
@@ -263,7 +279,7 @@ export function createApp() {
     const state = getState();
     const specialty = req.query.specialty && req.query.specialty !== 'all' ? normalizeSpecialty(req.query.specialty) : null;
     const patients = state.patients
-      .filter((p) => !specialty || p.specialty === specialty)
+      .filter((p) => !specialty || specializesIn(p, specialty))
       .sort((a, b) => a.token - b.token);
     res.json({ patients, publicStatus: buildPublicStatus(state) });
   });
@@ -312,6 +328,43 @@ export function createApp() {
     if (!patient) return res.status(404).json({ error: 'Patient record not found.' });
     const record = await dispatchNotification(patient, 'turn_called');
     return res.json({ notification: record });
+  });
+
+  app.delete('/api/staff/patients/:id', requireStaff, (req, res) => {
+    const state = getState();
+    const index = state.patients.findIndex((p) => p.id === req.params.id);
+    if (index === -1) return res.status(404).json({ error: 'Patient record not found.' });
+    const [removed] = state.patients.splice(index, 1);
+    save();
+    return res.json({
+      deleted: removed,
+      publicStatus: buildPublicStatus(state),
+      overview: staffOverview(state),
+    });
+  });
+
+  app.get('/api/staff/export', requireStaff, (req, res) => {
+    const state = getState();
+    const format = String(req.query.format || 'xlsx').toLowerCase();
+    const specialty = req.query.specialty && req.query.specialty !== 'all' ? normalizeSpecialty(req.query.specialty) : null;
+    const options = specialty ? { specialty } : {};
+    const stamp = new Date().toISOString().slice(0, 10);
+    const suffix = specialty ? `-${specialty}` : '';
+    if (format === 'pdf') {
+      const buffer = buildRosterPdf(state, options);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="njms-ent-camp-patients${suffix}-${stamp}.pdf"`);
+      res.setHeader('X-Exported-Rows', String(rosterRows(state, options).length));
+      return res.send(buffer);
+    }
+    if (format === 'xlsx' || format === 'excel') {
+      const buffer = buildRosterXlsx(state, options);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="njms-ent-camp-patients${suffix}-${stamp}.xlsx"`);
+      res.setHeader('X-Exported-Rows', String(rosterRows(state, options).length));
+      return res.send(buffer);
+    }
+    return res.status(400).json({ error: 'format must be pdf or xlsx.' });
   });
 
   app.post('/api/staff/walkin', requireStaff, async (req, res) => {

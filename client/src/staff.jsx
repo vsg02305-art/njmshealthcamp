@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   apiRequest,
   clearStaffToken,
+  downloadStaffFile,
   formatDateTime,
   formatElapsed,
   getStaffToken,
@@ -31,7 +32,7 @@ const EMPTY_WALKIN = {
   gender: '',
   phone: '',
   address: '',
-  specialty: '',
+  specialties: [],
   slotId: '',
   symptoms: '',
 };
@@ -517,6 +518,9 @@ function ControlConsole({ data, perform, busy }) {
 function QueueConsole({ data, perform, busy }) {
   const [filter, setFilter] = useState('all');
   const [notice, setNotice] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+  const [exporting, setExporting] = useState('');
   const now = useNow(15000);
 
   const patients = data.patients || [];
@@ -526,7 +530,12 @@ function QueueConsole({ data, perform, busy }) {
   const slots = data.slots || [];
 
   const filtered = useMemo(() => {
-    const list = filter === 'all' ? patients : patients.filter((p) => p.specialty === filter);
+    const list =
+      filter === 'all'
+        ? patients
+        : patients.filter(
+            (p) => p.specialty === filter || (Array.isArray(p.specialties) && p.specialties.includes(filter)),
+          );
     const order = { 'in-progress': 0, waiting: 1, absent: 2, completed: 3 };
     return [...list].sort((a, b) => {
       const d = (order[a.status] ?? 9) - (order[b.status] ?? 9);
@@ -537,6 +546,14 @@ function QueueConsole({ data, perform, busy }) {
   function specialtyShort(id) {
     const sp = specialties.find((s) => s.id === id);
     return sp ? sp.short : id;
+  }
+
+  function specialtyShortList(patient) {
+    const ids =
+      Array.isArray(patient.specialties) && patient.specialties.length > 0
+        ? patient.specialties
+        : [patient.specialty];
+    return ids.filter(Boolean).map(specialtyShort).join(', ');
   }
 
   async function callNext(specialtyId) {
@@ -552,10 +569,45 @@ function QueueConsole({ data, perform, busy }) {
     const failed = notifications.filter((n) => n.status === 'failed').length;
     setNotice({
       type: failed ? 'warn' : 'success',
-      text: `Called Token #${patient.token} — ${patient.name} (${specialtyShort(patient.specialty)}).${
+      text: `Called Token #${patient.token} — ${patient.name} (${specialtyShortList(patient)}).${
         following ? ` Up next: Token #${following.token}.` : ''
       }${notifySummary(notifications)}`,
     });
+  }
+
+  async function exportRoster(format) {
+    setNotice(null);
+    setExporting(format);
+    try {
+      const specialtyQuery = filter !== 'all' ? `&specialty=${encodeURIComponent(filter)}` : '';
+      const filename = await downloadStaffFile(
+        `/api/staff/export?format=${format}${specialtyQuery}`,
+        `njms-ent-camp-patients.${format}`,
+      );
+      setNotice({
+        type: 'success',
+        text: `Exported ${filtered.length} patient record${filtered.length === 1 ? '' : 's'} to ${filename} (${format === 'pdf' ? 'PDF' : 'Excel'}).`,
+      });
+    } catch (err) {
+      setNotice({ type: 'error', text: (err && err.message) || 'Export failed. Please try again.' });
+    } finally {
+      setExporting('');
+    }
+  }
+
+  async function deletePatient(patient) {
+    setNotice(null);
+    setDeletingId(patient.id);
+    const res = await perform(() =>
+      apiRequest(`/api/staff/patients/${patient.id}`, { method: 'DELETE', staff: true }),
+    );
+    setDeletingId(null);
+    setConfirmDeleteId(null);
+    if (!res.ok) {
+      setNotice({ type: 'error', text: (res.error && res.error.message) || 'Unable to delete the patient record.' });
+      return;
+    }
+    setNotice({ type: 'success', text: `Deleted Token #${patient.token} — ${patient.name} from the registered patient list.` });
   }
 
   async function patientAction(patient, action) {
@@ -674,6 +726,24 @@ function QueueConsole({ data, perform, busy }) {
               ))}
             </select>
           </div>
+          <div className="btn-row" style={{ marginBottom: 0 }} aria-label="Export patient list">
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={Boolean(exporting)}
+              onClick={() => exportRoster('pdf')}
+            >
+              {exporting === 'pdf' ? 'Preparing PDF…' : 'Export PDF'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={Boolean(exporting)}
+              onClick={() => exportRoster('xlsx')}
+            >
+              {exporting === 'xlsx' ? 'Preparing Excel…' : 'Export Excel'}
+            </button>
+          </div>
         </div>
 
         <div className="table-wrap">
@@ -716,7 +786,7 @@ function QueueConsole({ data, perform, busy }) {
                     </td>
                     <td className="nowrap">{p.phone}</td>
                     <td className="nowrap">{slot ? slot.label : p.slotLabel || '—'}</td>
-                    <td>{specialtyShort(p.specialty)}</td>
+                    <td>{specialtyShortList(p)}</td>
                     <td className="nowrap">{sourceLabels[p.source] || p.source}</td>
                     <td>
                       <StatusBadge status={p.status} label={statusLabels[p.status] || p.status} />
@@ -754,6 +824,36 @@ function QueueConsole({ data, perform, busy }) {
                           </button>
                         )}
                         {p.status === 'completed' && <span className="small muted">—</span>}
+                        {confirmDeleteId === p.id ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-xs"
+                              disabled={busy || deletingId === p.id}
+                              onClick={() => deletePatient(p)}
+                            >
+                              {deletingId === p.id ? 'Deleting…' : 'Confirm Delete'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-xs"
+                              disabled={deletingId === p.id}
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-xs"
+                            disabled={busy}
+                            title={`Delete the registration for Token #${p.token}`}
+                            onClick={() => setConfirmDeleteId(p.id)}
+                          >
+                            Delete
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -787,6 +887,16 @@ function WalkInForm({ data, perform, busy }) {
     };
   }
 
+  function toggleSpecialty(id) {
+    setForm((f) => ({
+      ...f,
+      specialties: f.specialties.includes(id)
+        ? f.specialties.filter((item) => item !== id)
+        : [...f.specialties, id],
+    }));
+    if (fieldErrors.specialty) setFieldErrors((fe) => ({ ...fe, specialty: undefined }));
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
@@ -805,7 +915,7 @@ function WalkInForm({ data, perform, busy }) {
     const address = form.address.trim();
     if (!address) clientErrors.address = 'Residential address is required.';
     else if (address.length < 5) clientErrors.address = 'Please enter a full residential address.';
-    if (!form.specialty) clientErrors.specialty = 'Select a preferred specialty.';
+    if (!form.specialties || form.specialties.length === 0) clientErrors.specialty = 'Select at least one preferred specialty.';
     if (!form.slotId) clientErrors.slotId = 'Select a timeslot for the walk-in patient.';
 
     if (Object.keys(clientErrors).length > 0) {
@@ -825,7 +935,7 @@ function WalkInForm({ data, perform, busy }) {
           gender: form.gender,
           phone: form.phone.trim(),
           address,
-          specialty: form.specialty,
+          specialties: form.specialties,
           symptoms: form.symptoms.trim(),
           slotId: form.slotId,
           allowOverflow,
@@ -843,7 +953,7 @@ function WalkInForm({ data, perform, busy }) {
     }
 
     setLast({ registration: res.result.registration, notification: res.result.notification });
-    setForm((f) => ({ ...EMPTY_WALKIN, slotId: f.slotId, specialty: f.specialty }));
+    setForm((f) => ({ ...EMPTY_WALKIN, slotId: f.slotId, specialties: f.specialties }));
     setAllowOverflow(false);
   }
 
@@ -861,7 +971,15 @@ function WalkInForm({ data, perform, busy }) {
           </strong>{' '}
           for {last.registration.name} · {last.registration.slotLabel} · {last.registration.specialtyLabel} (
           {last.registration.doctor}). Immediate queue placement confirmed.
-          {last.notification && last.notification.status === 'failed' ? (
+          {last.notification && last.notification.status === 'manual' ? (
+            <div>
+              {last.notification.link && (
+                <a className="btn btn-gold btn-sm" href={last.notification.link} target="_blank" rel="noreferrer">
+                  Send confirmation on WhatsApp
+                </a>
+              )}
+            </div>
+          ) : last.notification && last.notification.status === 'failed' ? (
             <div>
               Confirmation message could not be delivered
               {last.notification.error ? ` (${last.notification.error})` : ''}; it is logged in the Notification Outbox.
@@ -932,19 +1050,35 @@ function WalkInForm({ data, perform, busy }) {
               <input id="wi-phone" type="tel" inputMode="tel" value={form.phone} onChange={bind('phone')} placeholder="e.g. 9876543210" disabled={busy} />
               {fieldErrors.phone ? <span className="error-text">{fieldErrors.phone}</span> : <span className="hint">10-digit Indian mobile number</span>}
             </div>
-            <div className={`field ${fieldErrors.specialty ? 'invalid' : ''}`}>
+            <div className={`field ${fieldErrors.specialty ? 'invalid' : ''}`} style={{ gridColumn: '1 / -1' }}>
               <label htmlFor="wi-specialty">
-                Preferred Specialty<span className="req"> *</span>
+                Preferred Specialty / Department (select one or more)<span className="req"> *</span>
               </label>
-              <select id="wi-specialty" value={form.specialty} onChange={bind('specialty')} disabled={busy}>
-                <option value="">Select preferred specialty</option>
-                {specialties.map((sp) => (
-                  <option key={sp.id} value={sp.id}>
-                    {sp.formLabel} — {sp.doctor}
-                  </option>
-                ))}
-              </select>
-              {fieldErrors.specialty && <span className="error-text">{fieldErrors.specialty}</span>}
+              <div id="wi-specialty" className="check-grid" role="group" aria-label="Preferred Specialty / Department">
+                {specialties.map((sp) => {
+                  const checked = form.specialties.includes(sp.id);
+                  return (
+                    <label key={sp.id} className={`check-chip${checked ? ' checked' : ''}`}>
+                      <input
+                        type="checkbox"
+                        name="wi-specialties"
+                        value={sp.id}
+                        checked={checked}
+                        onChange={() => toggleSpecialty(sp.id)}
+                        disabled={busy}
+                      />
+                      <span>
+                        {sp.formLabel} — {sp.doctor}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              {fieldErrors.specialty ? (
+                <span className="error-text">{fieldErrors.specialty}</span>
+              ) : (
+                <span className="hint">One token covers all selected departments.</span>
+              )}
             </div>
             <div className={`field ${fieldErrors.slotId ? 'invalid' : ''}`}>
               <label htmlFor="wi-slot">
