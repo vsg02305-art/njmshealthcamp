@@ -21,7 +21,7 @@ export const EVENT = {
   ],
   date: 'Sunday, 27 December 2026',
   dateShort: '27 December 2026',
-  time: '10:00 AM to 3:00 PM',
+  time: '9:00 AM to 2:00 PM',
   venue: 'Shri Badi Marwadi Maheshwari Bhavan, Hiwri Nagar, Nagpur',
 };
 
@@ -30,10 +30,10 @@ export const MIN_SLOT_CAPACITY = 1;
 export const MAX_SLOT_CAPACITY = 300;
 
 export const SLOTS = [
-  { id: 'S1', index: 1, label: '10:00 AM – 11:00 AM', start: '10:00 AM', end: '11:00 AM', capacity: SLOT_CAPACITY },
-  { id: 'S2', index: 2, label: '11:00 AM – 12:00 PM', start: '11:00 AM', end: '12:00 PM', capacity: SLOT_CAPACITY },
-  { id: 'S3', index: 3, label: '12:30 PM – 1:30 PM', start: '12:30 PM', end: '1:30 PM', capacity: SLOT_CAPACITY },
-  { id: 'S4', index: 4, label: '1:30 PM – 2:30 PM', start: '1:30 PM', end: '2:30 PM', capacity: SLOT_CAPACITY },
+  { id: 'S1', index: 1, label: '9:00 AM – 10:00 AM', start: '9:00 AM', end: '10:00 AM', capacity: SLOT_CAPACITY },
+  { id: 'S2', index: 2, label: '10:00 AM – 11:00 AM', start: '10:00 AM', end: '11:00 AM', capacity: SLOT_CAPACITY },
+  { id: 'S3', index: 3, label: '11:00 AM – 12:00 PM', start: '11:00 AM', end: '12:00 PM', capacity: SLOT_CAPACITY },
+  { id: 'S4', index: 4, label: '1:00 PM – 2:00 PM', start: '1:00 PM', end: '2:00 PM', capacity: SLOT_CAPACITY },
 ];
 
 export const SPECIALTIES = [

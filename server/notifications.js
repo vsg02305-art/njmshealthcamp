@@ -147,22 +147,41 @@ export function buildWhatsAppLink(phone, message) {
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
+function messageSpecialties(patient) {
+  const raw =
+    Array.isArray(patient.specialties) && patient.specialties.length
+      ? patient.specialties
+      : [patient.specialty];
+  const ids = [
+    ...new Set(
+      raw
+        .map((value) => String(value || '').trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+  return ids.map((id) => SPECIALTIES.find((item) => item.id === id)).filter(Boolean);
+}
+
 export function buildMessage(patient, category) {
-  const sp = SPECIALTIES.find((s) => s.id === patient.specialty);
+  const selected = messageSpecialties(patient);
   const slot = SLOTS.find((s) => s.id === patient.slotId);
-  const specialtyName = sp ? sp.formLabel : patient.specialty;
-  const doctor = sp ? sp.doctor : 'camp doctor';
+  const specialtyName = selected.length
+    ? selected.map((item) => item.formLabel).join(', ')
+    : patient.specialty || 'camp specialty';
+  const doctors = selected.length
+    ? [...new Set(selected.map((item) => item.doctor))].join(', ')
+    : 'camp doctor';
   const slotLabel = slot ? slot.label : '';
   const first = String(patient.name || '').trim().split(/\s+/)[0] || 'Patient';
 
   if (category === 'registration_confirmation') {
-    return `Namaste ${first}! Your registration for ${EVENT.title} is confirmed. Token #${patient.token}, timeslot ${slotLabel}, ${specialtyName} (${doctor}). ${EVENT.dateShort}, ${EVENT.time}, ${EVENT.venue}. Please carry this token number.`;
+    return `Namaste ${first}! Your registration for ${EVENT.title} is confirmed. Token #${patient.token}, timeslot ${slotLabel}, ${specialtyName} (${doctors}). ${EVENT.dateShort}, ${EVENT.time}, ${EVENT.venue}. Please carry this token number.`;
   }
   if (category === 'turn_called') {
-    return `Token #${patient.token}: ${first}, your turn has been called. Please report to the ${specialtyName} desk (${doctor}) now. ${EVENT.appName}`;
+    return `Token #${patient.token}: ${first}, your turn has been called. Please report to the ${specialtyName} desk (${doctors}) now. ${EVENT.appName}`;
   }
   if (category === 'turn_approaching') {
-    return `Token #${patient.token}: ${first}, you are next in line for ${specialtyName} (${doctor}). Please stay near the consultation desk. ${EVENT.appName}`;
+    return `Token #${patient.token}: ${first}, you are next in line for ${specialtyName} (${doctors}). Please stay near the consultation desk. ${EVENT.appName}`;
   }
   return `${EVENT.appName}: update for token #${patient.token}.`;
 }

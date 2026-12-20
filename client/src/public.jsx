@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest, formatDateTime, formatTime, usePolling } from './api.js';
+import SpecialtyMultiSelect from './SpecialtyMultiSelect.jsx';
 
 const CONFIRM_KEY = 'njms-last-registration';
 
@@ -14,7 +15,7 @@ const FALLBACK_EVENT = {
     parent: 'Vidarbha Pradeshik Maheshwari Sangathan',
   },
   date: 'Sunday, 27 December 2026',
-  time: '10:00 AM to 3:00 PM',
+  time: '9:00 AM to 2:00 PM',
   venue: 'Shri Badi Marwadi Maheshwari Bhavan, Hiwri Nagar, Nagpur',
 };
 
@@ -24,7 +25,7 @@ const EMPTY_FORM = {
   gender: '',
   phone: '',
   address: '',
-  specialty: '',
+  specialties: [],
   symptoms: '',
 };
 
@@ -414,7 +415,7 @@ export function RegistrationPage() {
     const address = form.address.trim();
     if (!address) clientErrors.address = 'Residential address is required.';
     else if (address.length < 5) clientErrors.address = 'Please enter a full residential address.';
-    if (!form.specialty) clientErrors.specialty = 'Select a preferred specialty.';
+    if (!form.specialties.length) clientErrors.specialty = 'Select at least one preferred specialty / department.';
 
     if (Object.keys(clientErrors).length > 0) {
       setFieldErrors(clientErrors);
@@ -433,7 +434,7 @@ export function RegistrationPage() {
           gender: form.gender,
           phone: form.phone.trim(),
           address,
-          specialty: form.specialty,
+          specialties: form.specialties,
           symptoms: form.symptoms.trim(),
           slotId: selectedSlot,
         },
@@ -467,7 +468,7 @@ export function RegistrationPage() {
           <div className="section-head">
             <div>
               <h2>Consulting Doctors &amp; Specialties</h2>
-              <p>Free consultation at the camp · Choose one preferred department while registering</p>
+              <p>Free consultation at the camp · Choose one or more preferred departments while registering</p>
             </div>
           </div>
           <DoctorsGrid specialties={specialties} />
@@ -552,7 +553,7 @@ export function RegistrationPage() {
                       Token #{duplicate.token} · {duplicate.maskedName}
                     </li>
                     <li>Timeslot: {duplicate.slotLabel}</li>
-                    <li>Specialty: {duplicate.specialtyLabel}</li>
+                    <li>Specialties: {duplicate.specialtyLabel}</li>
                   </ul>
                   Please keep your existing token. Contact the registration desk for any change.
                 </div>
@@ -608,21 +609,17 @@ export function RegistrationPage() {
                     disabled={!formActive || submitting}
                   />
                 </Field>
-                <Field label="Preferred Specialty / Department" htmlFor="reg-specialty" required error={fieldErrors.specialty}>
-                  <select
-                    id="reg-specialty"
-                    value={form.specialty}
-                    onChange={bind('specialty')}
-                    disabled={!formActive || submitting}
-                  >
-                    <option value="">Select preferred specialty</option>
-                    {specialties.map((sp) => (
-                      <option key={sp.id} value={sp.id}>
-                        {sp.formLabel} — {sp.doctor}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+                <SpecialtyMultiSelect
+                  idPrefix="reg"
+                  specialties={specialties}
+                  value={form.specialties}
+                  onChange={(next) => {
+                    setForm((f) => ({ ...f, specialties: next }));
+                    if (fieldErrors.specialty) setFieldErrors((fe) => ({ ...fe, specialty: undefined }));
+                  }}
+                  disabled={!formActive || submitting}
+                  error={fieldErrors.specialty}
+                />
                 <Field label="Residential Address" htmlFor="reg-address" required error={fieldErrors.address} full>
                   <textarea
                     id="reg-address"
