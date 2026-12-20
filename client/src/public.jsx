@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest, formatDateTime, formatTime, usePolling } from './api.js';
+import SpecialtyMultiSelect from './SpecialtyMultiSelect.jsx';
 
 const CONFIRM_KEY = 'njms-last-registration';
 
@@ -580,7 +581,7 @@ export function RegistrationPage() {
                       Token #{duplicate.token} · {duplicate.maskedName}
                     </li>
                     <li>Timeslot: {duplicate.slotLabel}</li>
-                    <li>Specialty: {duplicate.specialtyLabel}</li>
+                    <li>Specialties: {duplicate.specialtyLabel}</li>
                   </ul>
                   Please keep your existing token. Contact the registration desk for any change.
                 </div>

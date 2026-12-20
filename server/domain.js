@@ -146,6 +146,82 @@ export function normalizeSpecialty(value) {
   return sp ? sp.id : null;
 }
 
+function collectSpecialtyTokens(value, out) {
+  if (value === null || value === undefined) return;
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectSpecialtyTokens(item, out));
+    return;
+  }
+  const raw = String(value).trim();
+  if (!raw) return;
+  const direct = normalizeSpecialty(raw);
+  if (direct) {
+    out.push({ raw, id: direct });
+    return;
+  }
+  const parts = raw
+    .split(/[;,|]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length > 1) {
+    parts.forEach((part) => collectSpecialtyTokens(part, out));
+    return;
+  }
+  out.push({ raw, id: null });
+}
+
+export function parseSpecialtySelection(values = []) {
+  const tokens = [];
+  const list = Array.isArray(values) ? values : [values];
+  list.forEach((value) => collectSpecialtyTokens(value, tokens));
+  const ids = [];
+  const invalid = [];
+  for (const token of tokens) {
+    if (token.id) {
+      if (!ids.includes(token.id)) ids.push(token.id);
+    } else if (!invalid.includes(token.raw)) {
+      invalid.push(token.raw);
+    }
+  }
+  return { ids, invalid };
+}
+
+export function normalizeSpecialties(...values) {
+  return parseSpecialtySelection(values).ids;
+}
+
+export function patientSpecialtyIds(patient) {
+  if (!patient) return [];
+  const raw =
+    Array.isArray(patient.specialties) && patient.specialties.length
+      ? patient.specialties
+      : [patient.specialty];
+  return parseSpecialtySelection(raw).ids;
+}
+
+export function patientHasSpecialty(patient, specialtyId) {
+  const id = normalizeSpecialty(specialtyId);
+  return Boolean(id && patientSpecialtyIds(patient).includes(id));
+}
+
+export function patientSpecialtyNames(patient, separator = ', ') {
+  const ids = patientSpecialtyIds(patient);
+  const names = ids.map((id) => (specialtyById(id) || {}).formLabel || id);
+  return names.length ? names.join(separator) : '—';
+}
+
+export function patientSpecialtyDetails(patient, separator = ', ') {
+  const ids = patientSpecialtyIds(patient);
+  const labels = ids.map((id) => specialtyLabel(id)).filter((label) => label !== '—');
+  return labels.length ? labels.join(separator) : '—';
+}
+
+export function patientShortNames(patient, separator = ' / ') {
+  const ids = patientSpecialtyIds(patient);
+  const names = ids.map((id) => (specialtyById(id) || {}).short || id);
+  return names.length ? names.join(separator) : '—';
+}
+
 export function normalizePhone(raw) {
   const digits = String(raw || '').replace(/[^\d]/g, '');
   let local = digits;
@@ -283,6 +359,7 @@ export function updateSlotCapacities(state, capacities = {}) {
 }
 
 export function summarizeRegistration(patient) {
+  const specialtyIds = patientSpecialtyIds(patient);
   return {
     token: patient.token,
     maskedName: maskName(patient.name),
@@ -379,8 +456,19 @@ export function registerPatient(state, payload, { source = 'online', allowOverfl
 }
 
 export function registrationPayload(patient) {
-  const sp = specialtyById(patient.specialty);
+  const specialtyIds = patientSpecialtyIds(patient);
+  const primaryId = specialtyIds[0] || patient.specialty;
+  const sp = specialtyById(primaryId);
   const slot = slotById(patient.slotId);
+  const specialties = specialtyIds.map((id) => {
+    const item = specialtyById(id);
+    return {
+      id,
+      label: item ? item.formLabel : id,
+      department: item ? item.department : null,
+      doctor: item ? item.doctor : null,
+    };
+  });
   return {
     id: patient.id,
     token: patient.token,
@@ -452,6 +540,9 @@ export function buildPublicStatus(state) {
 
   const { slots, allSlotsFull } = slotAvailability(state);
   const busiest = [...SLOTS].sort((a, b) => slotOccupied(state, b.id) - slotOccupied(state, a.id))[0];
+  const activeIds = current ? patientSpecialtyIds(current) : [];
+  const activeShorts = activeIds.map((id) => (specialtyById(id) || {}).short || id);
+  const activeDoctors = activeIds.map((id) => (specialtyById(id) || {}).doctor).filter(Boolean);
 
   return {
     publicView: state.publicView,
@@ -466,9 +557,10 @@ export function buildPublicStatus(state) {
       ? {
           token: current.token,
           maskedName: maskName(current.name),
-          specialtyId: current.specialty,
-          specialtyLabel: (specialtyById(current.specialty) || {}).short || current.specialty,
-          doctor: (specialtyById(current.specialty) || {}).doctor || '',
+          specialtyId: activeIds[0] || current.specialty,
+          specialtyIds: activeIds,
+          specialtyLabel: activeShorts.join(' + ') || current.specialty,
+          doctor: activeDoctors.join(', '),
           calledAt: current.calledAt,
         }
       : null,
@@ -517,7 +609,9 @@ export function callSpecificPatient(state, patientId, { ignoreExisting = false }
   if (patient.status === 'in-progress') {
     return fail(409, 'already_in_progress', `Token #${patient.token} is already in consultation.`);
   }
-  const sp = specialtyById(patient.specialty);
+  const selectedIds = patientSpecialtyIds(patient);
+  const primaryId = selectedIds[0] || patient.specialty;
+  const sp = specialtyById(primaryId) || { short: patient.specialty };
   const active = state.patients.find(
     (p) => p.specialty === patient.specialty && p.status === 'in-progress' && p.id !== patient.id && specializesIn(p, patient.specialty),
   );
@@ -525,7 +619,7 @@ export function callSpecificPatient(state, patientId, { ignoreExisting = false }
     return fail(
       409,
       'consultation_in_progress',
-      `Token #${active.token} is still in consultation for ${sp.short}. Mark it completed or absent first.`,
+      `Token #${active.token} is still in consultation for ${patientShortNames(active)}. Mark it completed or absent first.`,
       { activeToken: active.token },
     );
   }
@@ -560,6 +654,14 @@ export function finishPatient(state, patientId, outcome) {
   }
   save();
   return { ok: true, patient };
+}
+
+export function deletePatient(state, patientId) {
+  const index = state.patients.findIndex((p) => p.id === patientId);
+  if (index === -1) return fail(404, 'not_found', 'Patient record not found.');
+  const [patient] = state.patients.splice(index, 1);
+  save();
+  return { ok: true, patient, publicStatus: buildPublicStatus(state) };
 }
 
 export function waitingPatientFor(state, specialtyId, afterToken) {

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  apiDownload,
   apiRequest,
   clearStaffToken,
   downloadStaffFile,
@@ -11,6 +12,7 @@ import {
   useNow,
   usePolling,
 } from './api.js';
+import SpecialtyMultiSelect from './SpecialtyMultiSelect.jsx';
 
 const TABS = [
   { id: 'control', label: 'Camp Control' },
@@ -52,6 +54,22 @@ function defaultSlotId(slots, publicStatus) {
 
 function StatusBadge({ status, label }) {
   return <span className={`badge badge-${status}`}>{label || status}</span>;
+}
+
+function patientSpecialtyIds(patient) {
+  const raw =
+    Array.isArray(patient?.specialties) && patient.specialties.length
+      ? patient.specialties
+      : [patient?.specialty];
+  return [...new Set(raw.filter(Boolean))];
+}
+
+function patientSpecialtyShort(patient, specialties, separator = ' / ') {
+  const names = patientSpecialtyIds(patient).map((id) => {
+    const sp = specialties.find((item) => item.id === id);
+    return sp ? sp.short : id;
+  });
+  return names.length ? names.join(separator) : '—';
 }
 
 function notifySummary(notifications) {
@@ -287,6 +305,11 @@ function ControlConsole({ data, perform, busy }) {
   );
   const [capNotice, setCapNotice] = useState(null);
   const [savingCap, setSavingCap] = useState(false);
+  const [waNumber, setWaNumber] = useState((data.whatsapp && data.whatsapp.number) || '');
+  const [waAutoSend, setWaAutoSend] = useState(!data.whatsapp || data.whatsapp.autoSend !== false);
+  const [waNotice, setWaNotice] = useState(null);
+  const [savingWa, setSavingWa] = useState(false);
+  const provider = data.notificationProvider || {};
   const state = data.state;
   const ps = data.publicStatus;
   const totalCapacity = data.totalCapacity ?? data.slots.reduce((sum, s) => sum + s.capacity, 0);
@@ -314,6 +337,37 @@ function ControlConsole({ data, perform, busy }) {
       setCapNotice({
         type: 'error',
         text: (err && err.message) || 'Unable to update timeslot limits.',
+      });
+    }
+  }
+
+  async function saveWhatsApp(e) {
+    e.preventDefault();
+    setWaNotice(null);
+    setSavingWa(true);
+    const res = await perform(() =>
+      apiRequest('/api/staff/whatsapp', {
+        method: 'PUT',
+        staff: true,
+        body: { number: waNumber, autoSend: waAutoSend },
+      }),
+    );
+    setSavingWa(false);
+    if (res.ok) {
+      const wa = res.result.whatsapp || {};
+      const p = res.result.notificationProvider || {};
+      setWaNumber(wa.number || '');
+      setWaAutoSend(wa.autoSend !== false);
+      setWaNotice({
+        type: p.manual ? 'warn' : 'success',
+        text: p.manual
+          ? `WhatsApp settings saved (${wa.number || 'no number set'}). ${p.note || ''}`
+          : `WhatsApp settings saved. Registration confirmations will now be sent automatically from ${wa.number || 'the configured WhatsApp number'}.`,
+      });
+    } else {
+      setWaNotice({
+        type: 'error',
+        text: (res.error && res.error.message) || 'Unable to save WhatsApp settings.',
       });
     }
   }
@@ -485,6 +539,85 @@ function ControlConsole({ data, perform, busy }) {
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
+        <h3>WhatsApp Notifications</h3>
+        <p className="small muted">
+          Configure the camp&apos;s WhatsApp sending number. When automatic sending is enabled and provider credentials are
+          configured, every new registration receives a WhatsApp confirmation immediately.
+        </p>
+        {waNotice && (
+          <div
+            className={`alert ${waNotice.type === 'error' ? 'alert-error' : waNotice.type === 'warn' ? 'alert-warn' : 'alert-success'}`}
+            role="status"
+          >
+            {waNotice.text}
+          </div>
+        )}
+        <p className="small" style={{ margin: '0 0 4px' }}>
+          <strong>Current provider:</strong> {provider.label || 'Free WhatsApp link (wa.me)'}
+        </p>
+        <p className="small muted" style={{ margin: '0 0 10px' }}>
+          {provider.note}
+        </p>
+        {provider.missing && provider.missing.length > 0 && (
+          <div className="alert alert-warn" role="status">
+            Provider setup is incomplete. Missing: {provider.missing.join(', ')}.
+          </div>
+        )}
+        <form onSubmit={saveWhatsApp}>
+          <div className="field" style={{ maxWidth: 420 }}>
+            <label htmlFor="wa-number">WhatsApp Sending Number (with country code)</label>
+            <input
+              id="wa-number"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder="+91 98765 43210"
+              value={waNumber}
+              disabled={busy || savingWa}
+              onChange={(e) => setWaNumber(e.target.value)}
+            />
+            <span className="small muted">
+              Indian 10-digit numbers are automatically saved as +91. For Twilio this is the WhatsApp sender number; for
+              Meta Cloud API it is displayed as the camp sender number linked to your WhatsApp Business phone number ID.
+            </span>
+          </div>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '12px 0' }}>
+            <input
+              type="checkbox"
+              checked={waAutoSend}
+              disabled={busy || savingWa}
+              onChange={(e) => setWaAutoSend(e.target.checked)}
+            />
+            <span className="small">Automatically send WhatsApp message after registration</span>
+          </label>
+          <div className="btn-row">
+            <button type="submit" className="btn btn-primary" disabled={busy || savingWa}>
+              {savingWa ? 'Saving…' : 'Save WhatsApp Settings'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={busy || savingWa}
+              onClick={() => {
+                setWaNumber((data.whatsapp && data.whatsapp.number) || '');
+                setWaAutoSend(!data.whatsapp || data.whatsapp.autoSend !== false);
+                setWaNotice(null);
+              }}
+            >
+              Reset
+            </button>
+          </div>
+        </form>
+        <p className="small muted" style={{ marginTop: 12 }}>
+          Automatic delivery requires WhatsApp API credentials in Settings → Environment variables:{' '}
+          <code>WHATSAPP_CLOUD_TOKEN</code> and <code>WHATSAPP_PHONE_NUMBER_ID</code> (Meta WhatsApp Cloud API), or{' '}
+          <code>TWILIO_ACCOUNT_SID</code>, <code>TWILIO_AUTH_TOKEN</code> and optionally <code>TWILIO_WHATSAPP_FROM</code>. Until
+          credentials are added, registrations still succeed and staff can send the one-tap wa.me link from Notification
+          Outbox.
+        </p>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
         <h3>Camp Summary</h3>
         <div className="stat-grid">
           <div className="stat">
@@ -649,6 +782,52 @@ function QueueConsole({ data, perform, busy }) {
     }
   }
 
+  async function deletePatientFromQueue(patient) {
+    setNotice(null);
+    const res = await perform(() =>
+      apiRequest(`/api/staff/patients/${patient.id}`, { method: 'DELETE', staff: true }),
+    );
+    if (!res.ok) {
+      setNotice({
+        type: 'error',
+        text: (res.error && res.error.message) || 'Unable to delete the patient from the queue.',
+      });
+      return;
+    }
+    setPendingDelete(null);
+    setNotice({
+      type: 'success',
+      text: `Token #${patient.token} — ${patient.name} deleted from the queue.`,
+    });
+  }
+
+  async function exportQueue(format) {
+    if (exporting) return;
+    setNotice(null);
+    setExporting(format);
+    try {
+      const params = new URLSearchParams({ format });
+      if (filter !== 'all') params.set('specialty', filter);
+      const fallbackName = `njms-patient-queue-${filter === 'all' ? 'all' : filter}.${format}`;
+      const res = await perform(() =>
+        apiDownload(`/api/staff/queue/export?${params.toString()}`, fallbackName, { staff: true }),
+      );
+      if (!res.ok) {
+        setNotice({
+          type: 'error',
+          text: (res.error && res.error.message) || 'Unable to export the patient queue.',
+        });
+        return;
+      }
+      setNotice({
+        type: 'success',
+        text: `Patient queue exported as ${format === 'pdf' ? 'PDF' : 'Excel'} (${res.result.filename}).`,
+      });
+    } finally {
+      setExporting('');
+    }
+  }
+
   return (
     <>
       {notice && (
@@ -708,6 +887,36 @@ function QueueConsole({ data, perform, busy }) {
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
+        {pendingDelete && (
+          <div className="alert alert-error delete-confirm" role="alertdialog" aria-labelledby="delete-patient-title">
+            <div>
+              <strong id="delete-patient-title">
+                Delete Token #{pendingDelete.token} — {pendingDelete.name} from the queue?
+              </strong>
+              <p className="small" style={{ margin: '4px 0 0' }}>
+                This permanently removes the patient record and frees the timeslot seat. This action cannot be undone.
+              </p>
+            </div>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                disabled={busy}
+                onClick={() => deletePatientFromQueue(pendingDelete)}
+              >
+                {busy ? 'Deleting…' : 'Delete Patient'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={busy}
+                onClick={() => setPendingDelete(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
         <div className="queue-head">
           <div>
             <h3>Patient Queue</h3>
@@ -715,16 +924,36 @@ function QueueConsole({ data, perform, busy }) {
               {filtered.length} patient{filtered.length === 1 ? '' : 's'} shown · auto-refresh every 5 seconds
             </p>
           </div>
-          <div className="field" style={{ marginBottom: 0, minWidth: 240 }}>
-            <label htmlFor="queue-specialty-filter">Specialty Filter</label>
-            <select id="queue-specialty-filter" value={filter} onChange={(e) => setFilter(e.target.value)}>
-              <option value="all">All specialties</option>
-              {specialties.map((sp) => (
-                <option key={sp.id} value={sp.id}>
-                  {sp.short} — {sp.doctor}
-                </option>
-              ))}
-            </select>
+          <div className="queue-head-actions">
+            <div className="field" style={{ marginBottom: 0, minWidth: 240 }}>
+              <label htmlFor="queue-specialty-filter">Specialty Filter</label>
+              <select id="queue-specialty-filter" value={filter} onChange={(e) => setFilter(e.target.value)}>
+                <option value="all">All specialties</option>
+                {specialties.map((sp) => (
+                  <option key={sp.id} value={sp.id}>
+                    {sp.short} — {sp.doctor}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="queue-export-actions" role="group" aria-label="Export patient queue">
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={busy || Boolean(exporting)}
+                onClick={() => exportQueue('pdf')}
+              >
+                {exporting === 'pdf' ? 'Exporting PDF…' : 'Export PDF'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={busy || Boolean(exporting)}
+                onClick={() => exportQueue('xlsx')}
+              >
+                {exporting === 'xlsx' ? 'Exporting Excel…' : 'Export Excel'}
+              </button>
+            </div>
           </div>
           <div className="btn-row" style={{ marginBottom: 0 }} aria-label="Export patient list">
             <button
@@ -755,7 +984,7 @@ function QueueConsole({ data, perform, busy }) {
                 <th>Age / Gender</th>
                 <th>Contact</th>
                 <th>Timeslot</th>
-                <th>Specialty</th>
+                <th>Specialties</th>
                 <th>Source</th>
                 <th>Status</th>
                 <th>Elapsed</th>
@@ -1009,7 +1238,7 @@ function WalkInForm({ data, perform, busy }) {
                 Token #{duplicate.token} · {duplicate.maskedName}
               </li>
               <li>Timeslot: {duplicate.slotLabel}</li>
-              <li>Specialty: {duplicate.specialtyLabel}</li>
+              <li>Specialties: {duplicate.specialtyLabel}</li>
             </ul>
             Do not issue a second token — update the existing patient&apos;s queue status instead.
           </div>
@@ -1222,7 +1451,10 @@ function OfflineUpload({ data, perform, busy }) {
           <button type="button" className="btn btn-gold" onClick={downloadTemplate} disabled={downloading}>
             {downloading ? 'Preparing template…' : 'Download CSV Template'}
           </button>
-          <span className="small muted">Required columns: full_name, age, gender, phone, address, specialty, slot</span>
+          <span className="small muted">
+            Required columns: full_name, age, gender, phone, address, specialty, slot. For multiple specialties, separate
+            values with ; (e.g. ent;skin).
+          </span>
         </div>
         {downloadError && (
           <div className="alert alert-error" role="alert" style={{ marginTop: 12 }}>

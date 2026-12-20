@@ -17,6 +17,7 @@ function defaults() {
     tokenSeq: 0,
     patients: [],
     outbox: [],
+    whatsapp: { number: '', autoSend: true },
     updatedAt: new Date().toISOString(),
   };
 }
@@ -29,6 +30,11 @@ export function getState() {
     state = { ...defaults(), ...parsed };
     if (!Array.isArray(state.patients)) state.patients = [];
     if (!Array.isArray(state.outbox)) state.outbox = [];
+    const wa = state.whatsapp && typeof state.whatsapp === 'object' ? state.whatsapp : {};
+    state.whatsapp = {
+      number: typeof wa.number === 'string' ? wa.number : '',
+      autoSend: wa.autoSend !== false,
+    };
     if (!state.slotCapacities || typeof state.slotCapacities !== 'object' || Array.isArray(state.slotCapacities)) {
       state.slotCapacities = {};
     }

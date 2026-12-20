@@ -30,23 +30,31 @@ function env(name) {
  *                 with WhatsApp (e.g. the camp's alternate number) and hit send.
  */
 export function notificationProvider() {
+  const waSettings = getWhatsAppSettings(getState());
+  const backendNumber = waSettings.number;
+  const autoSend = waSettings.autoSend;
   const metaToken = env('WHATSAPP_CLOUD_TOKEN');
   const metaPhoneId = env('WHATSAPP_PHONE_NUMBER_ID');
   const sid = env('TWILIO_ACCOUNT_SID');
   const token = env('TWILIO_AUTH_TOKEN');
   const smsFrom = env('TWILIO_FROM_NUMBER');
-  const whatsappFrom = env('TWILIO_WHATSAPP_FROM');
+  const envWhatsAppFrom = env('TWILIO_WHATSAPP_FROM');
+  // The WhatsApp sender number configured in the backend takes priority for
+  // Twilio; Meta uses the number linked to WHATSAPP_PHONE_NUMBER_ID.
+  const whatsappFrom = backendNumber ? `whatsapp:${backendNumber}` : envWhatsAppFrom;
 
   const metaPartial = Boolean(metaToken || metaPhoneId);
-  const twilioPartial = Boolean(sid || token || smsFrom || whatsappFrom);
+  const twilioPartial = Boolean(sid || token || smsFrom || envWhatsAppFrom);
 
   if (metaToken && metaPhoneId) {
     return {
       mode: 'meta',
       configured: true,
       manual: false,
+      autoSend,
       channels: ['whatsapp'],
       missing: [],
+      senderNumber: backendNumber,
       metaToken,
       metaPhoneId,
       templateLang: env('WHATSAPP_TEMPLATE_LANGUAGE') || 'en_US',
@@ -61,8 +69,10 @@ export function notificationProvider() {
       mode: 'twilio',
       configured: true,
       manual: false,
+      autoSend,
       channels,
       missing: metaPartial ? ['WHATSAPP_CLOUD_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'].filter((k) => !env(k)) : [],
+      senderNumber: backendNumber,
       smsFrom,
       whatsappFrom,
       accountSid: sid,
@@ -84,6 +94,8 @@ export function notificationProvider() {
     mode: 'wa_link',
     configured: true,
     manual: true,
+    autoSend,
+    senderNumber: backendNumber,
     channels: ['whatsapp'],
     missing,
   };
@@ -91,24 +103,41 @@ export function notificationProvider() {
 
 export function publicProviderStatus() {
   const p = notificationProvider();
+  const autoSend = p.autoSend !== false;
+  const manual = Boolean(p.manual || !autoSend);
+  const baseLabel =
+    p.mode === 'meta'
+      ? 'WhatsApp Cloud API (Meta)'
+      : p.mode === 'twilio'
+        ? 'Twilio SMS/WhatsApp'
+        : 'Free WhatsApp link (wa.me)';
+  let note;
+  if (!autoSend) {
+    note = 'Automatic WhatsApp sending is turned off in WhatsApp settings. Messages are saved as one-tap wa.me links instead.';
+  } else if (p.mode === 'meta') {
+    note = p.senderNumber
+      ? `Registration confirmations are sent automatically through Meta WhatsApp Cloud API using the configured camp number ${p.senderNumber}.`
+      : 'Registration confirmations are sent automatically through the Meta WhatsApp Business number linked to WHATSAPP_PHONE_NUMBER_ID. Add the camp WhatsApp number in WhatsApp settings so it is shown as the sender.';
+  } else if (p.mode === 'twilio') {
+    note = p.senderNumber
+      ? `Messages are sent automatically through Twilio from the configured WhatsApp number ${p.senderNumber}.`
+      : 'Messages are sent automatically through Twilio.';
+  } else {
+    note = p.senderNumber
+      ? `No WhatsApp API provider is configured yet. Add Meta WhatsApp Cloud API credentials in Settings to send automatically from ${p.senderNumber}; until then every message gets a one-tap wa.me link.`
+      : 'No WhatsApp API provider is configured. Every message gets a one-tap WhatsApp link — open it on any phone and send for free from your own WhatsApp.';
+  }
   return {
     mode: p.mode,
     configured: p.configured,
-    manual: Boolean(p.manual),
+    manual,
+    autoSend,
+    senderNumber: p.senderNumber || '',
     channels: p.channels,
     missing: p.missing,
-    label:
-      p.mode === 'meta'
-        ? 'WhatsApp Cloud API (Meta)'
-        : p.mode === 'twilio'
-          ? 'Twilio SMS/WhatsApp'
-          : 'Free WhatsApp link (wa.me)',
-    note:
-      p.mode === 'meta'
-        ? 'WhatsApp messages are sent automatically through your Meta WhatsApp Business number.'
-        : p.mode === 'twilio'
-          ? 'Messages are sent automatically through Twilio.'
-          : 'No paid provider is configured. Every message gets a one-tap WhatsApp link — open it on any phone (for example the camp alternate number) and send for free from your own WhatsApp.',
+    requiredEnv: p.mode === 'meta' ? ['WHATSAPP_CLOUD_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'] : [],
+    label: autoSend ? baseLabel : `${baseLabel} — auto-send off`,
+    note,
   };
 }
 
@@ -116,6 +145,21 @@ export function publicProviderStatus() {
 export function buildWhatsAppLink(phone, message) {
   const digits = String(phone || '').replace(/\D/g, '');
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
+function messageSpecialties(patient) {
+  const raw =
+    Array.isArray(patient.specialties) && patient.specialties.length
+      ? patient.specialties
+      : [patient.specialty];
+  const ids = [
+    ...new Set(
+      raw
+        .map((value) => String(value || '').trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+  return ids.map((id) => SPECIALTIES.find((item) => item.id === id)).filter(Boolean);
 }
 
 export function buildMessage(patient, category) {
@@ -126,13 +170,13 @@ export function buildMessage(patient, category) {
   const first = String(patient.name || '').trim().split(/\s+/)[0] || 'Patient';
 
   if (category === 'registration_confirmation') {
-    return `Namaste ${first}! Your registration for ${EVENT.title} is confirmed. Token #${patient.token}, timeslot ${slotLabel}, ${specialtyName} (${doctor}). ${EVENT.dateShort}, ${EVENT.time}, ${EVENT.venue}. Please carry this token number.`;
+    return `Namaste ${first}! Your registration for ${EVENT.title} is confirmed. Token #${patient.token}, timeslot ${slotLabel}, ${specialtyName} (${doctors}). ${EVENT.dateShort}, ${EVENT.time}, ${EVENT.venue}. Please carry this token number.`;
   }
   if (category === 'turn_called') {
-    return `Token #${patient.token}: ${first}, your turn has been called. Please report to the ${specialtyName} desk (${doctor}) now. ${EVENT.appName}`;
+    return `Token #${patient.token}: ${first}, your turn has been called. Please report to the ${specialtyName} desk (${doctors}) now. ${EVENT.appName}`;
   }
   if (category === 'turn_approaching') {
-    return `Token #${patient.token}: ${first}, you are next in line for ${specialtyName} (${doctor}). Please stay near the consultation desk. ${EVENT.appName}`;
+    return `Token #${patient.token}: ${first}, you are next in line for ${specialtyName} (${doctors}). Please stay near the consultation desk. ${EVENT.appName}`;
   }
   return `${EVENT.appName}: update for token #${patient.token}.`;
 }
@@ -237,11 +281,13 @@ export async function dispatchNotification(patient, category, { body, to } = {})
 
   state.outbox.unshift(record);
 
-  if (provider.manual) {
-    // Zero-cost mode: nothing to send automatically; staff open the wa.me link.
+  if (provider.manual || provider.autoSend === false) {
+    // Zero-cost mode or auto-send disabled: staff open the wa.me link.
     record.status = 'manual';
     record.error = null;
-    if (provider.missing.length) {
+    if (provider.autoSend === false) {
+      record.error = 'Automatic WhatsApp sending is turned off in WhatsApp settings.';
+    } else if (provider.missing.length) {
       record.error = `WhatsApp provider setup is incomplete (${provider.missing.join(', ')}). Using free wa.me links instead.`;
     }
   } else {
@@ -267,12 +313,15 @@ export async function retryNotification(id) {
   const provider = notificationProvider();
   record.link = record.link || buildWhatsAppLink(record.to, record.body);
   record.provider = provider.mode;
-  if (provider.manual) {
+  if (provider.manual || provider.autoSend === false) {
     record.attempts = (record.attempts || 0) + 1;
     record.status = 'manual';
-    record.error = provider.missing.length
-      ? `WhatsApp provider setup is incomplete (${provider.missing.join(', ')}). Using free wa.me links instead.`
-      : null;
+    record.error =
+      provider.autoSend === false
+        ? 'Automatic WhatsApp sending is turned off in WhatsApp settings.'
+        : provider.missing.length
+          ? `WhatsApp provider setup is incomplete (${provider.missing.join(', ')}). Using free wa.me links instead.`
+          : null;
   } else {
     record.attempts = (record.attempts || 0) + 1;
     try {
