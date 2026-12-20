@@ -10,6 +10,7 @@ import {
   useNow,
   usePolling,
 } from './api.js';
+import SpecialtyMultiSelect from './SpecialtyMultiSelect.jsx';
 
 const TABS = [
   { id: 'control', label: 'Camp Control' },
@@ -31,7 +32,7 @@ const EMPTY_WALKIN = {
   gender: '',
   phone: '',
   address: '',
-  specialty: '',
+  specialties: [],
   slotId: '',
   symptoms: '',
 };
@@ -51,6 +52,22 @@ function defaultSlotId(slots, publicStatus) {
 
 function StatusBadge({ status, label }) {
   return <span className={`badge badge-${status}`}>{label || status}</span>;
+}
+
+function patientSpecialtyIds(patient) {
+  const raw =
+    Array.isArray(patient?.specialties) && patient.specialties.length
+      ? patient.specialties
+      : [patient?.specialty];
+  return [...new Set(raw.filter(Boolean))];
+}
+
+function patientSpecialtyShort(patient, specialties, separator = ' / ') {
+  const names = patientSpecialtyIds(patient).map((id) => {
+    const sp = specialties.find((item) => item.id === id);
+    return sp ? sp.short : id;
+  });
+  return names.length ? names.join(separator) : '—';
 }
 
 function notifySummary(notifications) {
@@ -641,7 +658,8 @@ function QueueConsole({ data, perform, busy }) {
   const slots = data.slots || [];
 
   const filtered = useMemo(() => {
-    const list = filter === 'all' ? patients : patients.filter((p) => p.specialty === filter);
+    const list =
+      filter === 'all' ? patients : patients.filter((p) => patientSpecialtyIds(p).includes(filter));
     const order = { 'in-progress': 0, waiting: 1, absent: 2, completed: 3 };
     return [...list].sort((a, b) => {
       const d = (order[a.status] ?? 9) - (order[b.status] ?? 9);
@@ -667,7 +685,7 @@ function QueueConsole({ data, perform, busy }) {
     const failed = notifications.filter((n) => n.status === 'failed').length;
     setNotice({
       type: failed ? 'warn' : 'success',
-      text: `Called Token #${patient.token} — ${patient.name} (${specialtyShort(patient.specialty)}).${
+      text: `Called Token #${patient.token} — ${patient.name} (${patientSpecialtyShort(patient, specialties)}).${
         following ? ` Up next: Token #${following.token}.` : ''
       }${notifySummary(notifications)}`,
     });
@@ -800,7 +818,7 @@ function QueueConsole({ data, perform, busy }) {
                 <th>Age / Gender</th>
                 <th>Contact</th>
                 <th>Timeslot</th>
-                <th>Specialty</th>
+                <th>Specialties</th>
                 <th>Source</th>
                 <th>Status</th>
                 <th>Elapsed</th>
@@ -831,7 +849,7 @@ function QueueConsole({ data, perform, busy }) {
                     </td>
                     <td className="nowrap">{p.phone}</td>
                     <td className="nowrap">{slot ? slot.label : p.slotLabel || '—'}</td>
-                    <td>{specialtyShort(p.specialty)}</td>
+                    <td>{patientSpecialtyShort(p, specialties)}</td>
                     <td className="nowrap">{sourceLabels[p.source] || p.source}</td>
                     <td>
                       <StatusBadge status={p.status} label={statusLabels[p.status] || p.status} />
@@ -920,7 +938,7 @@ function WalkInForm({ data, perform, busy }) {
     const address = form.address.trim();
     if (!address) clientErrors.address = 'Residential address is required.';
     else if (address.length < 5) clientErrors.address = 'Please enter a full residential address.';
-    if (!form.specialty) clientErrors.specialty = 'Select a preferred specialty.';
+    if (!form.specialties.length) clientErrors.specialty = 'Select at least one preferred specialty / department.';
     if (!form.slotId) clientErrors.slotId = 'Select a timeslot for the walk-in patient.';
 
     if (Object.keys(clientErrors).length > 0) {
@@ -940,7 +958,7 @@ function WalkInForm({ data, perform, busy }) {
           gender: form.gender,
           phone: form.phone.trim(),
           address,
-          specialty: form.specialty,
+          specialties: form.specialties,
           symptoms: form.symptoms.trim(),
           slotId: form.slotId,
           allowOverflow,
@@ -958,7 +976,7 @@ function WalkInForm({ data, perform, busy }) {
     }
 
     setLast({ registration: res.result.registration, notification: res.result.notification });
-    setForm((f) => ({ ...EMPTY_WALKIN, slotId: f.slotId, specialty: f.specialty }));
+    setForm((f) => ({ ...EMPTY_WALKIN, slotId: f.slotId, specialties: f.specialties }));
     setAllowOverflow(false);
   }
 
@@ -975,7 +993,10 @@ function WalkInForm({ data, perform, busy }) {
             Walk-in registered — Token #{last.registration.token}
           </strong>{' '}
           for {last.registration.name} · {last.registration.slotLabel} · {last.registration.specialtyLabel} (
-          {last.registration.doctor}). Immediate queue placement confirmed.
+          {Array.isArray(last.registration.specialties) && last.registration.specialties.length
+            ? last.registration.specialties.map((item) => item.doctor).join(', ')
+            : last.registration.doctor}
+          ). Immediate queue placement confirmed.
           {last.notification && last.notification.status === 'failed' ? (
             <div>
               Confirmation message could not be delivered
@@ -1006,7 +1027,7 @@ function WalkInForm({ data, perform, busy }) {
                 Token #{duplicate.token} · {duplicate.maskedName}
               </li>
               <li>Timeslot: {duplicate.slotLabel}</li>
-              <li>Specialty: {duplicate.specialtyLabel}</li>
+              <li>Specialties: {duplicate.specialtyLabel}</li>
             </ul>
             Do not issue a second token — update the existing patient&apos;s queue status instead.
           </div>
@@ -1047,20 +1068,17 @@ function WalkInForm({ data, perform, busy }) {
               <input id="wi-phone" type="tel" inputMode="tel" value={form.phone} onChange={bind('phone')} placeholder="e.g. 9876543210" disabled={busy} />
               {fieldErrors.phone ? <span className="error-text">{fieldErrors.phone}</span> : <span className="hint">10-digit Indian mobile number</span>}
             </div>
-            <div className={`field ${fieldErrors.specialty ? 'invalid' : ''}`}>
-              <label htmlFor="wi-specialty">
-                Preferred Specialty<span className="req"> *</span>
-              </label>
-              <select id="wi-specialty" value={form.specialty} onChange={bind('specialty')} disabled={busy}>
-                <option value="">Select preferred specialty</option>
-                {specialties.map((sp) => (
-                  <option key={sp.id} value={sp.id}>
-                    {sp.formLabel} — {sp.doctor}
-                  </option>
-                ))}
-              </select>
-              {fieldErrors.specialty && <span className="error-text">{fieldErrors.specialty}</span>}
-            </div>
+            <SpecialtyMultiSelect
+              idPrefix="wi"
+              specialties={specialties}
+              value={form.specialties}
+              onChange={(next) => {
+                setForm((f) => ({ ...f, specialties: next }));
+                if (fieldErrors.specialty) setFieldErrors((fe) => ({ ...fe, specialty: undefined }));
+              }}
+              disabled={busy}
+              error={fieldErrors.specialty}
+            />
             <div className={`field ${fieldErrors.slotId ? 'invalid' : ''}`}>
               <label htmlFor="wi-slot">
                 Timeslot<span className="req"> *</span>

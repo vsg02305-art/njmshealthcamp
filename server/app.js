@@ -20,6 +20,7 @@ import {
   findExistingByPhone,
   finishPatient,
   normalizeSpecialty,
+  patientHasSpecialty,
   registrationPayload,
   registerPatient,
   slotAvailability,
@@ -282,7 +283,7 @@ export function createApp() {
     const state = getState();
     const specialty = req.query.specialty && req.query.specialty !== 'all' ? normalizeSpecialty(req.query.specialty) : null;
     const patients = state.patients
-      .filter((p) => !specialty || p.specialty === specialty)
+      .filter((p) => !specialty || patientHasSpecialty(p, specialty))
       .sort((a, b) => a.token - b.token);
     res.json({ patients, publicStatus: buildPublicStatus(state) });
   });
