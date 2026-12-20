@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  apiDownload,
   apiRequest,
   clearStaffToken,
   formatDateTime,
@@ -649,6 +650,8 @@ function ControlConsole({ data, perform, busy }) {
 function QueueConsole({ data, perform, busy }) {
   const [filter, setFilter] = useState('all');
   const [notice, setNotice] = useState(null);
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [exporting, setExporting] = useState('');
   const now = useNow(15000);
 
   const patients = data.patients || [];
@@ -730,6 +733,52 @@ function QueueConsole({ data, perform, busy }) {
     }
   }
 
+  async function deletePatientFromQueue(patient) {
+    setNotice(null);
+    const res = await perform(() =>
+      apiRequest(`/api/staff/patients/${patient.id}`, { method: 'DELETE', staff: true }),
+    );
+    if (!res.ok) {
+      setNotice({
+        type: 'error',
+        text: (res.error && res.error.message) || 'Unable to delete the patient from the queue.',
+      });
+      return;
+    }
+    setPendingDelete(null);
+    setNotice({
+      type: 'success',
+      text: `Token #${patient.token} — ${patient.name} deleted from the queue.`,
+    });
+  }
+
+  async function exportQueue(format) {
+    if (exporting) return;
+    setNotice(null);
+    setExporting(format);
+    try {
+      const params = new URLSearchParams({ format });
+      if (filter !== 'all') params.set('specialty', filter);
+      const fallbackName = `njms-patient-queue-${filter === 'all' ? 'all' : filter}.${format}`;
+      const res = await perform(() =>
+        apiDownload(`/api/staff/queue/export?${params.toString()}`, fallbackName, { staff: true }),
+      );
+      if (!res.ok) {
+        setNotice({
+          type: 'error',
+          text: (res.error && res.error.message) || 'Unable to export the patient queue.',
+        });
+        return;
+      }
+      setNotice({
+        type: 'success',
+        text: `Patient queue exported as ${format === 'pdf' ? 'PDF' : 'Excel'} (${res.result.filename}).`,
+      });
+    } finally {
+      setExporting('');
+    }
+  }
+
   return (
     <>
       {notice && (
@@ -789,6 +838,36 @@ function QueueConsole({ data, perform, busy }) {
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
+        {pendingDelete && (
+          <div className="alert alert-error delete-confirm" role="alertdialog" aria-labelledby="delete-patient-title">
+            <div>
+              <strong id="delete-patient-title">
+                Delete Token #{pendingDelete.token} — {pendingDelete.name} from the queue?
+              </strong>
+              <p className="small" style={{ margin: '4px 0 0' }}>
+                This permanently removes the patient record and frees the timeslot seat. This action cannot be undone.
+              </p>
+            </div>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                disabled={busy}
+                onClick={() => deletePatientFromQueue(pendingDelete)}
+              >
+                {busy ? 'Deleting…' : 'Delete Patient'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={busy}
+                onClick={() => setPendingDelete(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
         <div className="queue-head">
           <div>
             <h3>Patient Queue</h3>
@@ -796,16 +875,36 @@ function QueueConsole({ data, perform, busy }) {
               {filtered.length} patient{filtered.length === 1 ? '' : 's'} shown · auto-refresh every 5 seconds
             </p>
           </div>
-          <div className="field" style={{ marginBottom: 0, minWidth: 240 }}>
-            <label htmlFor="queue-specialty-filter">Specialty Filter</label>
-            <select id="queue-specialty-filter" value={filter} onChange={(e) => setFilter(e.target.value)}>
-              <option value="all">All specialties</option>
-              {specialties.map((sp) => (
-                <option key={sp.id} value={sp.id}>
-                  {sp.short} — {sp.doctor}
-                </option>
-              ))}
-            </select>
+          <div className="queue-head-actions">
+            <div className="field" style={{ marginBottom: 0, minWidth: 240 }}>
+              <label htmlFor="queue-specialty-filter">Specialty Filter</label>
+              <select id="queue-specialty-filter" value={filter} onChange={(e) => setFilter(e.target.value)}>
+                <option value="all">All specialties</option>
+                {specialties.map((sp) => (
+                  <option key={sp.id} value={sp.id}>
+                    {sp.short} — {sp.doctor}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="queue-export-actions" role="group" aria-label="Export patient queue">
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={busy || Boolean(exporting)}
+                onClick={() => exportQueue('pdf')}
+              >
+                {exporting === 'pdf' ? 'Exporting PDF…' : 'Export PDF'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={busy || Boolean(exporting)}
+                onClick={() => exportQueue('xlsx')}
+              >
+                {exporting === 'xlsx' ? 'Exporting Excel…' : 'Export Excel'}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -886,7 +985,14 @@ function QueueConsole({ data, perform, busy }) {
                             Call Again
                           </button>
                         )}
-                        {p.status === 'completed' && <span className="small muted">—</span>}
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-xs"
+                          disabled={busy}
+                          onClick={() => setPendingDelete(p)}
+                        >
+                          Delete
+                        </button>
                       </div>
                     </td>
                   </tr>

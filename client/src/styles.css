@@ -278,6 +278,17 @@ textarea {
   color: var(--maroon-900);
 }
 
+.btn-danger {
+  background: linear-gradient(135deg, var(--err) 0%, #8c1320 100%);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(176, 28, 44, 0.26);
+}
+
+.btn-danger:hover {
+  background: linear-gradient(135deg, #c32234 0%, #9d1726 100%);
+  color: #fff;
+}
+
 .btn-sm {
   padding: 8px 16px;
   font-size: 0.86rem;
@@ -348,6 +359,19 @@ textarea {
   background: var(--info-soft);
   border-color: rgba(31, 95, 143, 0.26);
   border-left-color: var(--info);
+
+.delete-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+}
+
+.delete-confirm > div:first-child {
+  flex: 1 1 320px;
+  min-width: 220px;
+}
   color: #16466a;
 }
 
@@ -1421,6 +1445,20 @@ textarea {
   margin-bottom: 16px;
 }
 
+.queue-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.queue-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .callnext-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
@@ -1925,6 +1963,24 @@ textarea {
 
   .queue-head .btn-row {
     width: 100%;
+  }
+
+  .queue-head-actions {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .queue-head-actions .field {
+    width: 100%;
+    min-width: 0 !important;
+  }
+
+  .queue-export-actions {
+    width: 100%;
+  }
+
+  .queue-export-actions .btn {
+    flex: 1 1 140px;
   }
 
   .table-wrap {
