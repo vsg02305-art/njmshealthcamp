@@ -35,6 +35,52 @@ export class ApiError extends Error {
   }
 }
 
+export async function apiDownload(path, fallbackFilename, { staff = false } = {}) {
+  const headers = {};
+  if (staff) {
+    const token = getStaffToken();
+    if (token) headers['x-staff-token'] = token;
+  }
+  let res;
+  try {
+    res = await fetch(path, { method: 'GET', headers });
+  } catch {
+    throw new ApiError('Unable to reach the camp server. Check your connection and try again.', 0, {});
+  }
+  if (!res.ok) {
+    const contentType = res.headers.get('content-type') || '';
+    let data = {};
+    if (contentType.includes('application/json')) {
+      data = await res.json().catch(() => ({}));
+    } else {
+      const text = await res.text().catch(() => '');
+      data = { error: text || undefined };
+    }
+    const message = (data && data.error) || `Request failed with status ${res.status}.`;
+    throw new ApiError(message, res.status, data);
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get('content-disposition') || '';
+  let filename = fallbackFilename;
+  const match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition);
+  if (match && match[1]) {
+    try {
+      filename = decodeURIComponent(match[1].replace(/"/g, '').trim());
+    } catch {
+      filename = match[1].replace(/"/g, '').trim() || fallbackFilename;
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { filename, size: blob.size };
+}
+
 export async function apiRequest(path, { method = 'GET', body, staff = false, asText = false } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';

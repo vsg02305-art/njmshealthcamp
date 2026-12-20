@@ -599,6 +599,14 @@ export function finishPatient(state, patientId, outcome) {
   return { ok: true, patient };
 }
 
+export function deletePatient(state, patientId) {
+  const index = state.patients.findIndex((p) => p.id === patientId);
+  if (index === -1) return fail(404, 'not_found', 'Patient record not found.');
+  const [patient] = state.patients.splice(index, 1);
+  save();
+  return { ok: true, patient, publicStatus: buildPublicStatus(state) };
+}
+
 export function waitingPatientFor(state, specialtyId, afterToken) {
   return lowestToken(
     state.patients.filter(

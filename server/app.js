@@ -17,6 +17,7 @@ import {
   buildPublicStatus,
   callNextForSpecialty,
   callSpecificPatient,
+  deletePatient,
   findExistingByPhone,
   finishPatient,
   normalizeSpecialty,
@@ -40,6 +41,7 @@ import {
   retryNotification,
 } from './notifications.js';
 import { buildTemplateCsv, importCsv } from './csv.js';
+import { buildQueuePdf, buildQueueXlsx } from './queue-export.js';
 import { getWhatsAppSettings, normalizeWhatsAppNumber } from './whatsapp.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -279,13 +281,46 @@ export function createApp() {
     return res.json(staffOverview(state));
   });
 
-  app.get('/api/staff/queue', requireStaff, (req, res) => {
-    const state = getState();
-    const specialty = req.query.specialty && req.query.specialty !== 'all' ? normalizeSpecialty(req.query.specialty) : null;
+  function getQueuePatients(state, rawSpecialty) {
+    const specialty = rawSpecialty && rawSpecialty !== 'all' ? normalizeSpecialty(rawSpecialty) : null;
     const patients = state.patients
       .filter((p) => !specialty || patientHasSpecialty(p, specialty))
       .sort((a, b) => a.token - b.token);
+    return { specialty, patients };
+  }
+
+  app.get('/api/staff/queue', requireStaff, (req, res) => {
+    const state = getState();
+    const { patients } = getQueuePatients(state, req.query.specialty);
     res.json({ patients, publicStatus: buildPublicStatus(state) });
+  });
+
+  app.get('/api/staff/queue/export', requireStaff, (req, res) => {
+    const state = getState();
+    const format = String(req.query.format || 'pdf').toLowerCase();
+    if (!['pdf', 'xlsx', 'excel'].includes(format)) {
+      return res.status(400).json({ error: 'Export format must be pdf or xlsx.' });
+    }
+    const { specialty, patients } = getQueuePatients(state, req.query.specialty);
+    const specialtyInfo = specialty ? SPECIALTIES.find((item) => item.id === specialty) : null;
+    const filterLabel = specialtyInfo ? `${specialtyInfo.short} (${specialtyInfo.doctor})` : 'All specialties';
+    const now = new Date();
+    const datePart = now.toISOString().slice(0, 10);
+    const filterPart = specialty || 'all';
+    if (format === 'pdf') {
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="njms-patient-queue-${filterPart}-${datePart}.pdf"`,
+      );
+      return res.send(buildQueuePdf(patients, { filterLabel, generatedAt: now }));
+    }
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="njms-patient-queue-${filterPart}-${datePart}.xlsx"`,
+    );
+    return res.send(buildQueueXlsx(patients));
   });
 
   app.post('/api/staff/queue/next', requireStaff, async (req, res) => {
@@ -332,6 +367,21 @@ export function createApp() {
     if (!patient) return res.status(404).json({ error: 'Patient record not found.' });
     const record = await dispatchNotification(patient, 'turn_called');
     return res.json({ notification: record });
+  });
+
+  app.delete('/api/staff/patients/:id', requireStaff, (req, res) => {
+    const state = getState();
+    const result = deletePatient(state, req.params.id);
+    if (!result.ok) return res.status(result.status).json({ error: result.error, code: result.code });
+    return res.json({
+      deleted: {
+        id: result.patient.id,
+        token: result.patient.token,
+        name: result.patient.name,
+      },
+      publicStatus: result.publicStatus,
+      overview: staffOverview(state),
+    });
   });
 
   app.post('/api/staff/walkin', requireStaff, async (req, res) => {
