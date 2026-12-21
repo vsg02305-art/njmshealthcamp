@@ -274,8 +274,11 @@ export function validatePatientInput(input = {}) {
   else if (address.length > 240) errors.push({ field: 'address', message: 'Address must be under 240 characters.' });
 
   const specialtyRaw = input.specialties ?? input.specialty ?? input.department ?? input.preferred_specialty;
-  const specialties = normalizeSpecialtyList(specialtyRaw);
-  if (!specialties.length) {
+  const selection = parseSpecialtySelection(
+    Array.isArray(specialtyRaw) ? specialtyRaw : specialtyRaw === undefined || specialtyRaw === null ? [] : [specialtyRaw],
+  );
+  const specialties = selection.ids;
+  if (!specialties.length || selection.invalid.length) {
     errors.push({
       field: 'specialty',
       message: `Select at least one preferred specialty/department: ${SPECIALTIES.map((s) => s.formLabel).join(', ')}.`,
@@ -285,7 +288,7 @@ export function validatePatientInput(input = {}) {
   const slotRaw = input.slotId ?? input.slot ?? input.timeslot;
   const slotId = normalizeSlotId(slotRaw);
   if (!slotId) {
-    errors.push({ field: 'slotId', message: 'Select one of the 4 available timeslots.' });
+    errors.push({ field: 'slotId', message: 'Select one of the 5 available timeslots.' });
   }
 
   const symptoms = String(input.symptoms ?? '').trim();
@@ -482,6 +485,8 @@ export function registrationPayload(patient) {
     address: patient.address,
     symptoms: patient.symptoms,
     specialtyId: patient.specialty,
+    specialtyIds,
+    specialtyLabel: patientSpecialtiesLabel(patient),
     specialties: patientSpecialties(patient),
     specialtyLabels: patientSpecialties(patient).map((id) => {
       const item = specialtyById(id);
