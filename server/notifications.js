@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { getState, save } from './store.js';
+import { getWhatsAppSettings } from './whatsapp.js';
 import { EVENT, SLOTS } from './constants.js';
 import { patientSpecialtiesLabel, patientSpecialtiesDoctor } from './domain.js';
 
@@ -170,13 +171,13 @@ export function buildMessage(patient, category) {
   const first = String(patient.name || '').trim().split(/\s+/)[0] || 'Patient';
 
   if (category === 'registration_confirmation') {
-    return `Namaste ${first}! Your registration for ${EVENT.title} is confirmed. Token #${patient.token}, timeslot ${slotLabel}, ${specialtyName} (${doctors}). ${EVENT.dateShort}, ${EVENT.time}, ${EVENT.venue}. Please carry this token number.`;
+    return `Namaste ${first}! Your registration for ${EVENT.title} is confirmed. Token #${patient.token}, timeslot ${slotLabel}, ${specialtyName} (${doctor}). ${EVENT.dateShort}, ${EVENT.time}, ${EVENT.venue}. Please carry this token number.`;
   }
   if (category === 'turn_called') {
-    return `Token #${patient.token}: ${first}, your turn has been called. Please report to the ${specialtyName} desk (${doctors}) now. ${EVENT.appName}`;
+    return `Token #${patient.token}: ${first}, your turn has been called. Please report to the ${specialtyName} desk (${doctor}) now. ${EVENT.appName}`;
   }
   if (category === 'turn_approaching') {
-    return `Token #${patient.token}: ${first}, you are next in line for ${specialtyName} (${doctors}). Please stay near the consultation desk. ${EVENT.appName}`;
+    return `Token #${patient.token}: ${first}, you are next in line for ${specialtyName} (${doctor}). Please stay near the consultation desk. ${EVENT.appName}`;
   }
   return `${EVENT.appName}: update for token #${patient.token}.`;
 }
