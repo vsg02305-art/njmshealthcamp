@@ -154,7 +154,14 @@ test('multi-specialty registration, self-service delete and column-wise exports'
   const { registration } = await regRes.json();
   const token = registration.token;
   assert.ok(Number.isInteger(token) && token >= 1);
-  assert.deepEqual(registration.specialties.slice().sort(), ['ent', 'pulmo']);
+  assert.deepEqual(
+    registration.specialties.map((item) => (typeof item === 'string' ? item : item.id)).sort(),
+    ['ent', 'pulmo'],
+  );
+  assert.deepEqual(
+    registration.specialties.map((item) => item.label).sort(),
+    ['ENT', 'Pulmonology/Chest'],
+  );
   assert.match(registration.specialtyLabel, /ENT/);
   assert.match(registration.specialtyLabel, /Pulmonology|Chest/);
   assert.equal(registration.slotId, 'S2');
