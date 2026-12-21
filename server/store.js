@@ -204,7 +204,6 @@ export async function initializeStore(options = {}) {
   persistFailure = null;
   lastLocalBackupSignature = null;
   lastLocalBackupAt = 0;
-  lastLocalBackupSequence = 0;
   localBackupSequence = 0;
 
   const backendProvided = Object.prototype.hasOwnProperty.call(options, 'backend');
