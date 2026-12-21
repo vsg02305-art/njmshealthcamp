@@ -136,7 +136,7 @@ function StaffLogin({ onLogin }) {
     <div className="login-wrap">
       <div className="card login-card">
         <div className="emblem">
-          <img src="/logo.jpeg" alt="Nagpur Jila Maheshwari Sabha emblem" />
+          <img src="/logo.jpeg?v=2" alt="Nagpur Jila Maheshwari Sabha emblem" />
         </div>
         <h1>Staff Dashboard</h1>
         <p className="muted">
@@ -242,7 +242,7 @@ function StaffDashboard({ onLogout }) {
       <header className="site-header">
         <div className="container">
           <div className="emblem">
-            <img src="/logo.jpeg" alt="Nagpur Jila Maheshwari Sabha emblem" />
+            <img src="/logo.jpeg?v=2" alt="Nagpur Jila Maheshwari Sabha emblem" />
           </div>
           <div className="brand-block">
             <p className="brand-title">Staff Dashboard</p>
