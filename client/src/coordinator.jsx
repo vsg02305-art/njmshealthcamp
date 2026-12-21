@@ -28,7 +28,7 @@ function DashboardChrome({ event, children }) {
       <header className="site-header">
         <div className="container">
           <div className="emblem">
-            <img src="/logo.jpeg" alt="Nagpur Jila Maheshwari Sabha emblem" />
+            <img src="/logo.jpeg?v=2" alt="Nagpur Jila Maheshwari Sabha emblem" />
           </div>
           <div className="brand-block">
             <p className="brand-title">{event?.title || 'NJMS Arogya Health Camp 2026'}</p>
