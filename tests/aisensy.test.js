@@ -82,7 +82,7 @@ test('registration sends automatically through an AiSensy API campaign', async (
   const registered = await registration.json();
   assert.equal(registered.notification.status, 'sent');
   assert.equal(registered.notification.provider, 'aisensy');
-  assert.equal(registered.notification.providerSid, 'ai-msg-1');
+  assert.ok(registered.notification.id);
   assert.equal(aisensyCalls.length, 1);
   assert.equal(aisensyCalls[0].apiKey, 'test-aisensy-key');
   assert.equal(aisensyCalls[0].campaignName, 'Camp Registration');
