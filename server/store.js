@@ -1,11 +1,29 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createPostgresBackend } from './persistence.js';
+
+const BACKUP_INTERVAL_MS = 30 * 60 * 1000;
+const MAX_LOCAL_BACKUPS = 20;
 
 let state = null;
+let backend = null;
+let persistChain = Promise.resolve();
+let persistFailure = null;
+let localBackupSequence = 0;
+let lastLocalBackupSignature = null;
+let lastLocalBackupAt = 0;
+let initInfo = { mode: 'local', source: 'uninitialized', restoredFromBackup: false };
+
+function dataDir() {
+  return process.env.DATA_DIR || path.join(process.cwd(), 'data');
+}
 
 function dataFile() {
-  const dir = process.env.DATA_DIR || path.join(process.cwd(), 'data');
-  return path.join(dir, 'camp.json');
+  return path.join(dataDir(), 'camp.json');
+}
+
+function backupDir() {
+  return path.join(dataDir(), 'backups');
 }
 
 function defaults() {
@@ -22,47 +40,286 @@ function defaults() {
   };
 }
 
-export function getState() {
-  if (state) return state;
-  const file = dataFile();
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    state = { ...defaults(), ...parsed };
-    if (!Array.isArray(state.patients)) state.patients = [];
-    if (!Array.isArray(state.outbox)) state.outbox = [];
-    const wa = state.whatsapp && typeof state.whatsapp === 'object' ? state.whatsapp : {};
-    state.whatsapp = {
-      number: typeof wa.number === 'string' ? wa.number : '',
-      autoSend: wa.autoSend !== false,
-    };
-    if (!state.slotCapacities || typeof state.slotCapacities !== 'object' || Array.isArray(state.slotCapacities)) {
-      state.slotCapacities = {};
-    }
-  } catch {
-    state = defaults();
+function normalizeState(raw) {
+  const parsed = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const next = { ...defaults(), ...parsed };
+  if (!Array.isArray(next.patients)) next.patients = [];
+  if (!Array.isArray(next.outbox)) next.outbox = [];
+  const wa = next.whatsapp && typeof next.whatsapp === 'object' ? next.whatsapp : {};
+  next.whatsapp = {
+    number: typeof wa.number === 'string' ? wa.number : '',
+    autoSend: wa.autoSend !== false,
+  };
+  if (!next.slotCapacities || typeof next.slotCapacities !== 'object' || Array.isArray(next.slotCapacities)) {
+    next.slotCapacities = {};
   }
   // Keep the token sequence ahead of every stored patient.
-  const maxToken = state.patients.reduce((max, p) => Math.max(max, Number(p.token) || 0), 0);
-  state.tokenSeq = Math.max(Number(state.tokenSeq) || 0, maxToken);
+  const maxToken = next.patients.reduce((max, p) => Math.max(max, Number(p.token) || 0), 0);
+  next.tokenSeq = Math.max(Number(next.tokenSeq) || 0, maxToken);
+  return next;
+}
+
+function patientSignature(snapshot) {
+  const patients = Array.isArray(snapshot?.patients) ? snapshot.patients : [];
+  return patients
+    .map((patient) => String(patient?.id || patient?.token || ''))
+    .sort()
+    .join('|');
+}
+
+function ensurePrivateDir(dir) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    fs.chmodSync(dir, 0o700);
+  } catch {
+    // Best effort; some mounted filesystems ignore directory modes.
+  }
+}
+
+function writeJsonAtomic(file, value) {
+  ensurePrivateDir(path.dirname(file));
+  localBackupSequence += 1;
+  const tmp = `${file}.${process.pid}.${localBackupSequence}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
+
+function writeLocalState(snapshot) {
+  try {
+    writeJsonAtomic(dataFile(), snapshot);
+    return true;
+  } catch (err) {
+    console.warn('[store] unable to persist local camp data:', err.message);
+    return false;
+  }
+}
+
+function listLocalBackupFiles() {
+  try {
+    return fs
+      .readdirSync(backupDir())
+      .filter((name) => /^camp-\d{10,}-\d+\.json$/.test(name))
+      .sort()
+      .reverse();
+  } catch {
+    return [];
+  }
+}
+
+function readLatestLocalBackup() {
+  for (const name of listLocalBackupFiles().slice(0, 5)) {
+    const file = path.join(backupDir(), name);
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const restored = normalizeState(parsed);
+      let mtime = Date.now();
+      try {
+        mtime = fs.statSync(file).mtimeMs;
+      } catch {
+        // Use current time when the file metadata is unavailable.
+      }
+      lastLocalBackupSignature = patientSignature(restored);
+      lastLocalBackupAt = mtime;
+      return { state: restored, source: 'local-backup', file };
+    } catch {
+      // Try the next older backup if this snapshot is unreadable.
+    }
+  }
+  return null;
+}
+
+function maybeWriteLocalBackup(snapshot, { force = false, reason = 'automatic' } = {}) {
+  const signature = patientSignature(snapshot);
+  const now = Date.now();
+  const due =
+    force ||
+    lastLocalBackupSignature === null ||
+    signature !== lastLocalBackupSignature ||
+    now - lastLocalBackupAt >= BACKUP_INTERVAL_MS;
+  if (!due) return false;
+
+  try {
+    ensurePrivateDir(backupDir());
+    localBackupSequence += 1;
+    const stamp = String(now).padStart(13, '0');
+    const seq = String(localBackupSequence).padStart(4, '0');
+    const file = path.join(backupDir(), `camp-${stamp}-${seq}.json`);
+    writeJsonAtomic(file, {
+      reason,
+      patientCount: Array.isArray(snapshot.patients) ? snapshot.patients.length : 0,
+      snapshot,
+    });
+    lastLocalBackupSignature = signature;
+    lastLocalBackupAt = now;
+    for (const old of listLocalBackupFiles().slice(MAX_LOCAL_BACKUPS)) {
+      try {
+        fs.unlinkSync(path.join(backupDir(), old));
+      } catch {
+        // Ignore cleanup failures; retention is best effort.
+      }
+    }
+    return true;
+  } catch (err) {
+    console.warn('[store] unable to write local backup:', err.message);
+    return false;
+  }
+}
+
+// Local backup files contain a wrapper for metadata; accept both wrapped and raw snapshots.
+function unwrapLocalBackup(parsed) {
+  if (parsed && typeof parsed === 'object' && parsed.snapshot && typeof parsed.snapshot === 'object') {
+    return parsed.snapshot;
+  }
+  return parsed;
+}
+
+function readBackupSnapshotFile(file) {
+  const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return unwrapLocalBackup(parsed);
+}
+
+function readLatestLocalBackup() {
+  for (const name of listLocalBackupFiles().slice(0, 5)) {
+    const file = path.join(backupDir(), name);
+    try {
+      const restored = normalizeState(readBackupSnapshotFile(file));
+      let mtime = Date.now();
+      try {
+        mtime = fs.statSync(file).mtimeMs;
+      } catch {
+        // Use current time when the file metadata is unavailable.
+      }
+      lastLocalBackupSignature = patientSignature(restored);
+      lastLocalBackupAt = mtime;
+      return { state: restored, source: 'local-backup', file };
+    } catch {
+      // Try the next older backup if this snapshot is unreadable.
+    }
+  }
+  return null;
+}
+
+function loadLocalState() {
+  const file = dataFile();
+  if (fs.existsSync(file)) {
+    try {
+      return {
+        state: normalizeState(JSON.parse(fs.readFileSync(file, 'utf8'))),
+        source: 'local-file',
+      };
+    } catch (err) {
+      console.warn('[store] local camp data unreadable, trying backup:', err.message);
+    }
+  }
+  const backup = readLatestLocalBackup();
+  if (backup) {
+    writeLocalState(backup.state);
+    return backup;
+  }
+  return { state: defaults(), source: 'defaults' };
+}
+
+export async function initializeStore(options = {}) {
+  state = null;
+  backend = null;
+  persistChain = Promise.resolve();
+  persistFailure = null;
+  lastLocalBackupSignature = null;
+  lastLocalBackupAt = 0;
+  lastLocalBackupSequence = 0;
+  localBackupSequence = 0;
+
+  const backendProvided = Object.prototype.hasOwnProperty.call(options, 'backend');
+  const targetBackend = backendProvided ? options.backend : createPostgresBackend();
+  const local = loadLocalState();
+  let nextState = normalizeState(local.state);
+  let source = local.source;
+
+  if (!targetBackend) {
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_EPHEMERAL_STORAGE !== 'true') {
+      throw new Error(
+        'Durable storage is not configured. Verify the Supabase database connection before running the production server.',
+      );
+    }
+    state = nextState;
+    initInfo = { mode: 'local', source, restoredFromBackup: source === 'local-backup' };
+    return initInfo;
+  }
+
+  if (typeof targetBackend.migrate === 'function') {
+    await targetBackend.migrate();
+  }
+  const remote = await targetBackend.load();
+  if (remote && remote.state) {
+    nextState = normalizeState(remote.state);
+    source = remote.source || 'database';
+    writeLocalState(nextState);
+  } else {
+    await targetBackend.save(nextState, { forceBackup: true, reason: 'initial-migration' });
+    writeLocalState(nextState);
+    source = 'local-migrated';
+  }
+
+  backend = targetBackend;
+  state = nextState;
+  initInfo = {
+    mode: 'postgres',
+    source,
+    restoredFromBackup: Boolean(remote?.restoredFromBackup || source === 'local-backup'),
+  };
+  return initInfo;
+}
+
+export function getState() {
+  if (state) return state;
+  const local = loadLocalState();
+  state = normalizeState(local.state);
+  initInfo = {
+    mode: backend ? 'postgres' : 'local',
+    source: local.source,
+    restoredFromBackup: local.source === 'local-backup',
+  };
   return state;
 }
 
 export function save() {
   if (!state) return false;
   state.updatedAt = new Date().toISOString();
-  const file = dataFile();
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
-    fs.renameSync(tmp, file);
-    return true;
-  } catch (err) {
-    console.warn('[store] unable to persist camp data:', err.message);
-    return false;
+  const localSaved = writeLocalState(state);
+  maybeWriteLocalBackup(state);
+
+  if (backend) {
+    const snapshot = JSON.parse(JSON.stringify(state));
+    const operation = persistChain.then(async () => {
+      await backend.save(snapshot);
+      persistFailure = null;
+      return true;
+    });
+    persistChain = operation.catch((err) => {
+      persistFailure = err;
+      console.error('[store] durable save failed:', err.message);
+      return false;
+    });
   }
+  return localSaved;
+}
+
+export async function flushPersistence() {
+  await persistChain;
+  if (persistFailure) throw persistFailure;
+}
+
+export function getPersistenceInfo() {
+  return { ...initInfo, durable: Boolean(backend) };
 }
 
 export function resetStoreForTests() {
   state = null;
+  backend = null;
+  persistChain = Promise.resolve();
+  persistFailure = null;
+  lastLocalBackupSignature = null;
+  lastLocalBackupAt = 0;
+  localBackupSequence = 0;
+  initInfo = { mode: 'local', source: 'uninitialized', restoredFromBackup: false };
 }
