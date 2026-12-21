@@ -255,6 +255,6 @@ test('authorized cleanup removes only the legacy sample patient once and persist
   freshDir();
   resetStoreForTests();
   await initializeStore({ backend: remote });
-  assert.equal(getState().patients.length, 2 === 2 ? 1 : 0);
+  assert.equal(getState().patients.length, 1);
   assert.equal(getState().patients[0].phone, PATIENT.storedPhone);
 });
