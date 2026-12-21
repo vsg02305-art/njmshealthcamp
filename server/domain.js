@@ -487,12 +487,11 @@ export function registrationPayload(patient) {
     specialtyId: patient.specialty,
     specialtyIds,
     specialtyLabel: patientSpecialtiesLabel(patient),
-    specialties: patientSpecialties(patient),
+    specialties,
     specialtyLabels: patientSpecialties(patient).map((id) => {
       const item = specialtyById(id);
       return item ? item.formLabel : String(id);
     }),
-    specialtyLabel: patientSpecialtiesLabel(patient),
     department: sp ? sp.department : null,
     doctor: patientSpecialtiesDoctor(patient),
     slotId: patient.slotId,
