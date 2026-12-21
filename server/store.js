@@ -59,12 +59,25 @@ function normalizeState(raw) {
   return next;
 }
 
-function patientSignature(snapshot) {
-  const patients = Array.isArray(snapshot?.patients) ? snapshot.patients : [];
-  return patients
-    .map((patient) => String(patient?.id || patient?.token || ''))
-    .sort()
-    .join('|');
+function canonicalize(value) {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const key of Object.keys(value).sort()) {
+      if (key === 'updatedAt') continue;
+      out[key] = canonicalize(value[key]);
+    }
+    return out;
+  }
+  return value;
+}
+
+function stateSignature(snapshot) {
+  try {
+    return JSON.stringify(canonicalize(snapshot));
+  } catch {
+    return '';
+  }
 }
 
 function ensurePrivateDir(dir) {
@@ -107,7 +120,7 @@ function listLocalBackupFiles() {
 }
 
 function maybeWriteLocalBackup(snapshot, { force = false, reason = 'automatic' } = {}) {
-  const signature = patientSignature(snapshot);
+  const signature = stateSignature(snapshot);
   const now = Date.now();
   const due =
     force ||
@@ -167,7 +180,7 @@ function readLatestLocalBackup() {
       } catch {
         // Use current time when the file metadata is unavailable.
       }
-      lastLocalBackupSignature = patientSignature(restored);
+      lastLocalBackupSignature = stateSignature(restored);
       lastLocalBackupAt = mtime;
       return { state: restored, source: 'local-backup', file };
     } catch {
@@ -250,6 +263,8 @@ export async function initializeStore(options = {}) {
     source = remote.source || 'database';
     if (applyLegacySampleReset(nextState)) {
       await targetBackend.save(nextState, { forceBackup: true, reason: 'authorized-legacy-sample-reset' });
+    } else if (remote.backupNeedsSync) {
+      await targetBackend.save(nextState, { reason: 'startup-sync' });
     }
     writeLocalState(nextState);
   } else {
@@ -305,6 +320,12 @@ export function save() {
 export async function flushPersistence() {
   await persistChain;
   if (persistFailure) throw persistFailure;
+}
+
+export async function listBackups(limit = 20) {
+  await flushPersistence();
+  if (!backend || typeof backend.listBackups !== 'function') return [];
+  return backend.listBackups(limit);
 }
 
 export function getPersistenceInfo() {

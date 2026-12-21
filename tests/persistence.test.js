@@ -19,7 +19,9 @@ const {
   flushPersistence,
   getState,
   initializeStore,
+  listBackups,
   resetStoreForTests,
+  save,
 } = await import('../server/store.js');
 const { createApp } = await import('../server/app.js');
 
@@ -42,6 +44,12 @@ function freshDir() {
   process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'njms-persist-'));
 }
 
+function snapshotSignature(snapshot) {
+  const copy = clone(snapshot);
+  delete copy.updatedAt;
+  return JSON.stringify(copy);
+}
+
 class FakeRemote {
   constructor() {
     this.main = null;
@@ -58,41 +66,62 @@ class FakeRemote {
   async load() {
     if (this.delayMs) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
     if (this.main) {
-      return { state: clone(this.main), source: 'database', restoredFromBackup: false };
+      const latest = this.backups[this.backups.length - 1];
+      this.lastSignature = latest ? snapshotSignature(latest.snapshot) : null;
+      this.lastBackupAt = latest ? new Date(latest.createdAt).getTime() : 0;
+      return {
+        state: clone(this.main),
+        source: 'database',
+        restoredFromBackup: false,
+        backupNeedsSync: !latest || snapshotSignature(latest.snapshot) !== snapshotSignature(this.main),
+      };
     }
     if (this.backups.length) {
       const latest = this.backups[this.backups.length - 1];
       this.main = clone(latest.snapshot);
+      this.lastSignature = snapshotSignature(latest.snapshot);
+      this.lastBackupAt = new Date(latest.createdAt).getTime();
       return {
         state: clone(latest.snapshot),
         source: 'database-backup',
         restoredFromBackup: true,
+        backupNeedsSync: false,
       };
     }
-    return { state: null, source: 'empty', restoredFromBackup: false };
+    return { state: null, source: 'empty', restoredFromBackup: false, backupNeedsSync: false };
   }
 
-  async save(snapshot, { forceBackup = false } = {}) {
+  async save(snapshot, { forceBackup = false, reason = 'automatic' } = {}) {
     if (this.delayMs) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
     if (this.failSave) throw new Error('simulated durable storage outage');
     const copy = clone(snapshot);
     this.main = copy;
     this.saveCount += 1;
-    const signature = (copy.patients || [])
-      .map((patient) => String(patient.id || patient.token || ''))
-      .sort()
-      .join('|');
+    const signature = snapshotSignature(copy);
     const due =
       forceBackup ||
       this.backups.length === 0 ||
       signature !== this.lastSignature ||
       Date.now() - this.lastBackupAt >= 30 * 60 * 1000;
     if (due) {
-      this.backups.push({ id: this.backups.length + 1, snapshot: copy, createdAt: new Date() });
+      this.backups.push({ id: this.backups.length + 1, reason, snapshot: copy, createdAt: new Date() });
       this.lastSignature = signature;
       this.lastBackupAt = Date.now();
     }
     return { backedUp: due };
+  }
+
+  async listBackups(limit = 20) {
+    const safeLimit = Math.max(1, Math.min(Number(limit) || 20, 50));
+    return this.backups
+      .slice(-safeLimit)
+      .reverse()
+      .map((backup) => ({
+        id: backup.id,
+        reason: backup.reason,
+        patient_count: Array.isArray(backup.snapshot.patients) ? backup.snapshot.patients.length : 0,
+        created_at: backup.createdAt,
+      }));
   }
 }
 
@@ -214,6 +243,93 @@ test('registration returns an error instead of success when durable storage fail
   const body = await response.json();
   assert.equal(response.status, 503);
   assert.equal(body.code, 'storage_unavailable');
+});
+
+test('every meaningful patient change is backed up immediately, including status-only updates', async () => {
+  const remote = new FakeRemote();
+  freshDir();
+  resetStoreForTests();
+  await initializeStore({ backend: remote });
+
+  const registered = registerPatient(getState(), PATIENT);
+  assert.equal(registered.ok, true);
+  await flushPersistence();
+  assert.equal(remote.backups.length, 1);
+
+  getState().patients[0].status = 'completed';
+  save();
+  await flushPersistence();
+  assert.equal(remote.backups.length, 2, 'status change should create a backup');
+  assert.equal(remote.backups.at(-1).snapshot.patients[0].status, 'completed');
+
+  getState().patients[0].address = 'Updated Backup Road';
+  save();
+  await flushPersistence();
+  assert.equal(remote.backups.length, 3, 'address change should create a backup');
+  assert.equal(remote.backups.at(-1).snapshot.patients[0].address, 'Updated Backup Road');
+
+  const unchangedCount = remote.backups.length;
+  save();
+  await flushPersistence();
+  assert.equal(remote.backups.length, unchangedCount, 'updatedAt-only save must not duplicate a backup');
+
+  const listed = await listBackups(5);
+  assert.equal(listed.length, 3);
+  assert.equal(listed[0].patient_count, 1);
+});
+
+test('startup sync backs up main state when the latest backup is older or missing', async () => {
+  const remote = new FakeRemote();
+  freshDir();
+  resetStoreForTests();
+  await initializeStore({ backend: remote });
+  const registered = registerPatient(getState(), PATIENT);
+  assert.equal(registered.ok, true);
+  await flushPersistence();
+  assert.equal(remote.backups.length, 1);
+
+  remote.main.patients[0].status = 'completed';
+  freshDir();
+  resetStoreForTests();
+  const info = await initializeStore({ backend: remote });
+  assert.equal(info.source, 'database');
+  assert.equal(remote.backups.length, 2, 'startup should back up the newer main state');
+  assert.equal(remote.backups.at(-1).reason, 'startup-sync');
+  assert.equal(remote.backups.at(-1).snapshot.patients[0].status, 'completed');
+});
+
+test('staff backup history requires authentication and returns snapshot metadata', async (t) => {
+  const remote = new FakeRemote();
+  freshDir();
+  resetStoreForTests();
+  await initializeStore({ backend: remote });
+  const registered = registerPatient(getState(), PATIENT);
+  assert.equal(registered.ok, true);
+  await flushPersistence();
+
+  const app = createApp();
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '0.0.0.0', () => resolve(instance));
+  });
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const unauthorized = await fetch(`${base}/api/staff/backups`);
+  assert.equal(unauthorized.status, 401);
+
+  const login = await fetch(`${base}/api/staff/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ passcode: process.env.STAFF_PASSCODE }),
+  });
+  const { token } = await login.json();
+  const response = await fetch(`${base}/api/staff/backups?limit=5`, {
+    headers: { 'x-staff-token': token },
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.ok(body.backups.length >= 1);
+  assert.equal(body.backups[0].patient_count, 1);
 });
 
 test('authorized cleanup removes only the legacy sample patient once and persists the empty queue', async () => {

@@ -21,12 +21,25 @@ function parsePayload(payload) {
   return payload;
 }
 
-function patientSignature(state) {
-  const patients = Array.isArray(state?.patients) ? state.patients : [];
-  return patients
-    .map((patient) => String(patient?.id || patient?.token || ''))
-    .sort()
-    .join('|');
+function canonicalize(value) {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const key of Object.keys(value).sort()) {
+      if (key === 'updatedAt') continue;
+      out[key] = canonicalize(value[key]);
+    }
+    return out;
+  }
+  return value;
+}
+
+function stateSignature(state) {
+  try {
+    return JSON.stringify(canonicalize(state));
+  } catch {
+    return '';
+  }
 }
 
 function backupReasonLabel(state, reason) {
@@ -94,18 +107,20 @@ export function createPostgresBackend(options = {}) {
     return schemaPromise;
   }
 
-  async function refreshBackupMeta() {
+  async function refreshBackupMeta(currentSnapshot = null) {
     const latest = await pool.query(
       'SELECT payload, created_at FROM public.camp_backups ORDER BY id DESC LIMIT 1',
     );
     if (!latest.rows[0]) {
       lastBackupSignature = null;
       lastBackupAt = 0;
-      return;
+      return Boolean(currentSnapshot);
     }
     const snapshot = parsePayload(latest.rows[0].payload);
-    lastBackupSignature = patientSignature(snapshot);
+    lastBackupSignature = stateSignature(snapshot);
     lastBackupAt = new Date(latest.rows[0].created_at).getTime() || Date.now();
+    if (!currentSnapshot) return false;
+    return lastBackupSignature !== stateSignature(currentSnapshot);
   }
 
   async function load() {
@@ -115,11 +130,13 @@ export function createPostgresBackend(options = {}) {
       [STATE_ID],
     );
     if (main.rows[0]) {
-      await refreshBackupMeta();
+      const snapshot = parsePayload(main.rows[0].payload);
+      const backupNeedsSync = await refreshBackupMeta(snapshot);
       return {
-        state: parsePayload(main.rows[0].payload),
+        state: snapshot,
         source: 'database',
         restoredFromBackup: false,
+        backupNeedsSync,
       };
     }
 
@@ -140,7 +157,7 @@ export function createPostgresBackend(options = {}) {
              updated_at = now()`,
       [STATE_ID, JSON.stringify(snapshot)],
     );
-    lastBackupSignature = patientSignature(snapshot);
+    lastBackupSignature = stateSignature(snapshot);
     lastBackupAt = new Date(backup.rows[0].created_at).getTime() || Date.now();
     return {
       state: snapshot,
@@ -153,7 +170,7 @@ export function createPostgresBackend(options = {}) {
   async function save(snapshot, { forceBackup = false, reason = 'automatic' } = {}) {
     await migrate();
     const payload = JSON.stringify(snapshot);
-    const signature = patientSignature(snapshot);
+    const signature = stateSignature(snapshot);
     const now = Date.now();
     const shouldBackup =
       forceBackup ||

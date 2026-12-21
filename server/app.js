@@ -12,7 +12,7 @@ import {
   PUBLIC_VIEWS,
   PUBLIC_VIEW_LABELS,
 } from './constants.js';
-import { flushPersistence, getState, save } from './store.js';
+import { flushPersistence, getState, listBackups, save } from './store.js';
 import {
   buildPublicStatus,
   callNextForSpecialty,
@@ -284,6 +284,18 @@ export function createApp() {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="njms-camp-backup-${stamp}.json"`);
     return res.send(JSON.stringify(getState(), null, 2));
+  });
+
+  app.get('/api/staff/backups', requireStaff, async (req, res) => {
+    try {
+      const requested = Number.parseInt(req.query.limit, 10);
+      const limit = Number.isFinite(requested) ? requested : 20;
+      const backups = await listBackups(limit);
+      return res.json({ backups });
+    } catch (err) {
+      console.error('[api] unable to read backup history:', err.message);
+      return res.status(503).json({ error: 'Unable to read backup history.' });
+    }
   });
 
   app.put('/api/staff/capacity', requireStaff, (req, res) => {
