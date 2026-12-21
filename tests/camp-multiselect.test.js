@@ -150,6 +150,30 @@ test('multi-department registration appears in each selected specialty queue and
   assert.match(message, /9:00 AM – 10:00 AM/);
 });
 
+test('deleting a patient reuses the lowest deleted token for the next registration', () => {
+  const state = freshState();
+  const first = registerPatient(state, { ...BASE_PATIENT, phone: '9876500101' });
+  const second = registerPatient(state, { ...BASE_PATIENT, phone: '9876500102' });
+  const third = registerPatient(state, { ...BASE_PATIENT, phone: '9876500103' });
+  assert.deepEqual([first.patient.token, second.patient.token, third.patient.token], [1, 2, 3]);
+
+  const removed = deletePatient(state, second.patient.id);
+  assert.equal(removed.ok, true);
+  const reusedSecond = registerPatient(state, { ...BASE_PATIENT, phone: '9876500104' });
+  assert.equal(reusedSecond.patient.token, 2);
+
+  const removedFirst = deletePatient(state, first.patient.id);
+  assert.equal(removedFirst.ok, true);
+  const reusedFirst = registerPatient(state, { ...BASE_PATIENT, phone: '9876500105' });
+  assert.equal(reusedFirst.patient.token, 1);
+
+  deletePatient(state, third.patient.id);
+  deletePatient(state, reusedSecond.patient.id);
+  deletePatient(state, reusedFirst.patient.id);
+  const reset = registerPatient(state, { ...BASE_PATIENT, phone: '9876500106' });
+  assert.equal(reset.patient.token, 1);
+});
+
 test('CSV import accepts semicolon-separated specialties', () => {
   const state = freshState();
   const csv = [
