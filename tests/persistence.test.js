@@ -104,7 +104,7 @@ class FakeRemote {
       signature !== this.lastSignature ||
       Date.now() - this.lastBackupAt >= 30 * 60 * 1000;
     if (due) {
-      this.backups.push({ id: this.backups.length + 1, reason, snapshot: copy, createdAt: new Date() });
+      this.backups.push({ id: this.backups.length + 1, reason, snapshot: clone(copy), createdAt: new Date() });
       this.lastSignature = signature;
       this.lastBackupAt = Date.now();
     }
