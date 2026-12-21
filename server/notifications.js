@@ -4,6 +4,14 @@ import { getWhatsAppSettings } from './whatsapp.js';
 import { EVENT, SLOTS } from './constants.js';
 import { patientSpecialtiesLabel, patientSpecialtiesDoctor } from './domain.js';
 
+const AISENSY_ENDPOINT = 'https://backend.aisensy.com/campaign/t1/api/v2';
+
+const AISENSY_DEFAULT_TEMPLATE_PARAMS = {
+  registration_confirmation: '{firstName},{token},{event},{slot},{specialty},{date},{venue}',
+  turn_approaching: '{firstName},{token},{specialty}',
+  turn_called: '{firstName},{token},{specialty}',
+};
+
 export const CATEGORY_LABELS = {
   registration_confirmation: 'Registration Confirmation',
   turn_approaching: 'Turn Approaching',
@@ -25,8 +33,9 @@ function env(name) {
  * Provider selection, in priority order:
  *  1. "meta"    — WhatsApp Cloud API (Meta's official free-tier WhatsApp Business API).
  *                 Enabled by setting WHATSAPP_CLOUD_TOKEN + WHATSAPP_PHONE_NUMBER_ID.
- *  2. "twilio"  — Twilio SMS/WhatsApp (paid), used when Twilio credentials are present.
- *  3. "wa_link" — zero-cost mode (default). Every message gets a ready-made
+ *  2. "aisensy" — AiSensy WhatsApp API campaigns, used when AISENSY_API_KEY + AISENSY_CAMPAIGN_NAME are set.
+ *  3. "twilio"  — Twilio SMS/WhatsApp (paid), used when Twilio credentials are present.
+ *  4. "wa_link" — zero-cost mode (default). Every message gets a ready-made
  *                 https://wa.me/<number>?text=... link that staff can open on any phone
  *                 with WhatsApp (e.g. the camp's alternate number) and hit send.
  */
@@ -43,8 +52,11 @@ export function notificationProvider() {
   // The WhatsApp sender number configured in the backend takes priority for
   // Twilio; Meta uses the number linked to WHATSAPP_PHONE_NUMBER_ID.
   const whatsappFrom = backendNumber ? `whatsapp:${backendNumber}` : envWhatsAppFrom;
+  const aiKey = env('AISENSY_API_KEY');
+  const aiCampaign = env('AISENSY_CAMPAIGN_NAME');
 
   const metaPartial = Boolean(metaToken || metaPhoneId);
+  const aiPartial = Boolean(aiKey || aiCampaign);
   const twilioPartial = Boolean(sid || token || smsFrom || envWhatsAppFrom);
 
   if (metaToken && metaPhoneId) {
@@ -62,6 +74,43 @@ export function notificationProvider() {
     };
   }
 
+  if (aiKey && aiCampaign) {
+    const sharedTemplateParams = env('AISENSY_TEMPLATE_PARAMS');
+    const campaignNames = {
+      registration_confirmation: env('AISENSY_REGISTRATION_CAMPAIGN_NAME') || aiCampaign,
+      turn_approaching: env('AISENSY_TURN_APPROACHING_CAMPAIGN_NAME') || aiCampaign,
+      turn_called: env('AISENSY_TURN_CALLED_CAMPAIGN_NAME') || aiCampaign,
+    };
+    const templateParams = {
+      registration_confirmation:
+        env('AISENSY_REGISTRATION_TEMPLATE_PARAMS') ||
+        sharedTemplateParams ||
+        AISENSY_DEFAULT_TEMPLATE_PARAMS.registration_confirmation,
+      turn_approaching:
+        env('AISENSY_TURN_APPROACHING_TEMPLATE_PARAMS') ||
+        sharedTemplateParams ||
+        AISENSY_DEFAULT_TEMPLATE_PARAMS.turn_approaching,
+      turn_called:
+        env('AISENSY_TURN_CALLED_TEMPLATE_PARAMS') ||
+        sharedTemplateParams ||
+        AISENSY_DEFAULT_TEMPLATE_PARAMS.turn_called,
+    };
+    return {
+      mode: 'aisensy',
+      configured: true,
+      manual: false,
+      autoSend,
+      channels: ['whatsapp'],
+      missing: metaPartial ? ['WHATSAPP_CLOUD_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'].filter((k) => !env(k)) : [],
+      senderNumber: backendNumber,
+      apiKey: aiKey,
+      campaignName: aiCampaign,
+      campaignNames,
+      templateParams,
+      source: env('AISENSY_SOURCE') || EVENT.title,
+    };
+  }
+
   if (sid && token && (smsFrom || whatsappFrom)) {
     const channels = [];
     if (whatsappFrom) channels.push('whatsapp');
@@ -72,7 +121,10 @@ export function notificationProvider() {
       manual: false,
       autoSend,
       channels,
-      missing: metaPartial ? ['WHATSAPP_CLOUD_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'].filter((k) => !env(k)) : [],
+      missing: [
+        ...(metaPartial ? ['WHATSAPP_CLOUD_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'] : []),
+        ...(aiPartial ? ['AISENSY_API_KEY', 'AISENSY_CAMPAIGN_NAME'] : []),
+      ].filter((k) => !env(k)),
       senderNumber: backendNumber,
       smsFrom,
       whatsappFrom,
@@ -85,6 +137,10 @@ export function notificationProvider() {
   if (metaPartial) {
     if (!metaToken) missing.push('WHATSAPP_CLOUD_TOKEN');
     if (!metaPhoneId) missing.push('WHATSAPP_PHONE_NUMBER_ID');
+  }
+  if (aiPartial) {
+    if (!aiKey) missing.push('AISENSY_API_KEY');
+    if (!aiCampaign) missing.push('AISENSY_CAMPAIGN_NAME');
   }
   if (twilioPartial) {
     if (!sid) missing.push('TWILIO_ACCOUNT_SID');
@@ -109,9 +165,11 @@ export function publicProviderStatus() {
   const baseLabel =
     p.mode === 'meta'
       ? 'WhatsApp Cloud API (Meta)'
-      : p.mode === 'twilio'
-        ? 'Twilio SMS/WhatsApp'
-        : 'Free WhatsApp link (wa.me)';
+      : p.mode === 'aisensy'
+        ? 'AiSensy WhatsApp API'
+        : p.mode === 'twilio'
+          ? 'Twilio SMS/WhatsApp'
+          : 'Free WhatsApp link (wa.me)';
   let note;
   if (!autoSend) {
     note = 'Automatic WhatsApp sending is turned off in WhatsApp settings. Messages are saved as one-tap wa.me links instead.';
@@ -119,13 +177,17 @@ export function publicProviderStatus() {
     note = p.senderNumber
       ? `Registration confirmations are sent automatically through Meta WhatsApp Cloud API using the configured camp number ${p.senderNumber}.`
       : 'Registration confirmations are sent automatically through the Meta WhatsApp Business number linked to WHATSAPP_PHONE_NUMBER_ID. Add the camp WhatsApp number in WhatsApp settings so it is shown as the sender.';
+  } else if (p.mode === 'aisensy') {
+    note = p.senderNumber
+      ? `Messages are sent automatically through AiSensy API campaigns using the configured camp number ${p.senderNumber}.`
+      : 'Messages are sent automatically through AiSensy API campaigns. Add the camp WhatsApp number in WhatsApp settings so it is shown as the sender.';
   } else if (p.mode === 'twilio') {
     note = p.senderNumber
       ? `Messages are sent automatically through Twilio from the configured WhatsApp number ${p.senderNumber}.`
       : 'Messages are sent automatically through Twilio.';
   } else {
     note = p.senderNumber
-      ? `No WhatsApp API provider is configured yet. Add Meta WhatsApp Cloud API credentials in Settings to send automatically from ${p.senderNumber}; until then every message gets a one-tap wa.me link.`
+      ? `No WhatsApp API provider is configured yet. Add Meta WhatsApp Cloud API, AiSensy, or Twilio credentials in Settings to send automatically from ${p.senderNumber}; until then every message gets a one-tap wa.me link.`
       : 'No WhatsApp API provider is configured. Every message gets a one-tap WhatsApp link — open it on any phone and send for free from your own WhatsApp.';
   }
   return {
@@ -136,7 +198,12 @@ export function publicProviderStatus() {
     senderNumber: p.senderNumber || '',
     channels: p.channels,
     missing: p.missing,
-    requiredEnv: p.mode === 'meta' ? ['WHATSAPP_CLOUD_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'] : [],
+    requiredEnv:
+      p.mode === 'meta'
+        ? ['WHATSAPP_CLOUD_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID']
+        : p.mode === 'aisensy'
+          ? ['AISENSY_API_KEY', 'AISENSY_CAMPAIGN_NAME']
+          : [],
     label: autoSend ? baseLabel : `${baseLabel} — auto-send off`,
     note,
   };
@@ -238,9 +305,104 @@ async function sendViaMeta({ provider, to, body }) {
   return { sid: (data.messages && data.messages[0] && data.messages[0].id) || null };
 }
 
+function aisensyTemplateFields(record) {
+  const patientLike = {
+    specialties:
+      Array.isArray(record.specialties) && record.specialties.length
+        ? record.specialties
+        : record.specialty
+          ? [record.specialty]
+          : [],
+  };
+  const slot = SLOTS.find((entry) => entry.id === record.slotId);
+  const specialtyLabel = patientSpecialtiesLabel(patientLike);
+  const doctorLabel = patientSpecialtiesDoctor(patientLike);
+  const name = String(record.patientName || '').trim() || 'Patient';
+  return {
+    name,
+    firstName: name.split(/\s+/)[0] || name,
+    token: record.token ?? '',
+    slot: slot ? slot.label : '',
+    slotId: record.slotId || '',
+    specialty: specialtyLabel === '—' ? '' : specialtyLabel,
+    doctor: doctorLabel === '—' ? '' : doctorLabel,
+    event: EVENT.title,
+    date: EVENT.date || '',
+    dateLong: EVENT.date || '',
+    time: EVENT.time || '',
+    venue: EVENT.venue || '',
+    phone: String(record.to || '').replace(/\D/g, ''),
+    category: record.category || '',
+    categoryLabel: CATEGORY_LABELS[record.category] || record.category || '',
+    message: record.body || '',
+  };
+}
+
+function expandAisensyTemplateParams(raw, fields) {
+  const text = String(raw || '').trim();
+  if (!text) return [];
+  let values;
+  if (text.startsWith('[')) {
+    try {
+      values = JSON.parse(text);
+    } catch {
+      values = text.split(',').map((value) => value.trim());
+    }
+  } else {
+    values = text.split(',').map((value) => value.trim());
+  }
+  if (!Array.isArray(values)) return [];
+  return values.map((value) =>
+    String(value).replace(/\{(\w+)\}/g, (match, key) => (fields[key] === undefined || fields[key] === null ? '' : String(fields[key]))),
+  );
+}
+
+async function sendViaAiSensy({ provider, record }) {
+  const campaignName = provider.campaignNames[record.category] || provider.campaignName;
+  if (!campaignName) {
+    throw new Error(`No AiSensy campaign name is configured for ${record.category}`);
+  }
+  const destination = String(record.to || '').replace(/\D/g, '');
+  if (!destination) {
+    throw new Error('Missing recipient WhatsApp number');
+  }
+  const fields = aisensyTemplateFields(record);
+  const templateParams = expandAisensyTemplateParams(provider.templateParams[record.category] || '[]', fields);
+  const res = await fetch(AISENSY_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      apiKey: provider.apiKey,
+      campaignName,
+      destination,
+      userName: fields.name,
+      templateParams,
+      source: provider.source || EVENT.title,
+    }),
+    signal: AbortSignal.timeout(8000),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success === false || data.result === false || data.status === 'error') {
+    const message = data.message || data.error?.message || data.error;
+    throw new Error(
+      typeof message === 'string' && message ? message : `AiSensy responded with ${res.status}`,
+    );
+  }
+  const sid =
+    data.messageId ||
+    data.id ||
+    (data.data && (data.data.messageId || data.data.id || data.data._id)) ||
+    null;
+  return { sid };
+}
+
 async function deliver(provider, record) {
   if (provider.mode === 'meta') {
     const result = await sendViaMeta({ provider, to: record.to, body: record.body });
+    return result.sid || null;
+  }
+  if (provider.mode === 'aisensy') {
+    const result = await sendViaAiSensy({ provider, record });
     return result.sid || null;
   }
   if (provider.mode === 'twilio') {
@@ -266,6 +428,13 @@ export async function dispatchNotification(patient, category, { body, to } = {})
     patientId: patient.id,
     token: patient.token,
     patientName: patient.name,
+    slotId: patient.slotId || null,
+    specialty: patient.specialty || null,
+    specialties: Array.isArray(patient.specialties)
+      ? patient.specialties
+      : patient.specialty
+        ? [patient.specialty]
+        : [],
     to: recipient,
     channel,
     provider: provider.mode,
