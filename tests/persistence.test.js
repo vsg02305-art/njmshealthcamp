@@ -28,6 +28,7 @@ const PATIENT = {
   age: 36,
   gender: 'Female',
   phone: '9876500199',
+  storedPhone: '+919876500199',
   address: '44 Durable Road, Nagpur',
   slotId: 'S1',
   specialties: ['ent'],
@@ -106,7 +107,7 @@ test('registrations are stored durably and restored in a fresh deployment contai
   assert.equal(result.ok, true);
   await flushPersistence();
   assert.equal(remote.main.patients.length, 1);
-  assert.equal(remote.main.patients[0].phone, PATIENT.phone);
+  assert.equal(remote.main.patients[0].phone, PATIENT.storedPhone);
   assert.ok(remote.backups.length >= 1, 'a backup snapshot should be written');
 
   // Simulate a brand-new deployment container with an empty local directory.
@@ -117,7 +118,7 @@ test('registrations are stored durably and restored in a fresh deployment contai
   assert.equal(second.source, 'database');
   const restored = getState();
   assert.equal(restored.patients.length, 1);
-  assert.equal(restored.patients[0].phone, PATIENT.phone);
+  assert.equal(restored.patients[0].phone, PATIENT.storedPhone);
   assert.equal(restored.patients[0].name, PATIENT.name);
 });
 
@@ -139,7 +140,7 @@ test('startup automatically restores the latest backup if the main database row 
   assert.equal(info.restoredFromBackup, true);
   const restored = getState();
   assert.equal(restored.patients.length, 1);
-  assert.equal(restored.patients[0].phone, PATIENT.phone);
+  assert.equal(restored.patients[0].phone, PATIENT.storedPhone);
   assert.equal(remote.main.patients.length, 1, 'main row should be restored from backup');
 });
 
@@ -161,7 +162,7 @@ test('local backup restores registrations if the main data file is removed', asy
   const info = await initializeStore({ backend: null });
   assert.equal(info.source, 'local-backup');
   assert.equal(info.restoredFromBackup, true);
-  assert.equal(getState().patients[0].phone, PATIENT.phone);
+  assert.equal(getState().patients[0].phone, PATIENT.storedPhone);
 });
 
 test('public registration waits for the durable write before responding', async (t) => {
@@ -188,7 +189,7 @@ test('public registration waits for the durable write before responding', async 
   assert.equal(response.status, 201);
   assert.ok(elapsed >= 100, `response should wait for durable persistence (elapsed ${elapsed}ms)`);
   assert.equal(remote.main.patients.length, 1);
-  assert.equal(remote.main.patients[0].phone, PATIENT.phone);
+  assert.equal(remote.main.patients[0].phone, PATIENT.storedPhone);
 });
 
 test('registration returns an error instead of success when durable storage fails', async (t) => {
