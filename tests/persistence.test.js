@@ -250,22 +250,24 @@ test('every meaningful patient change is backed up immediately, including status
   freshDir();
   resetStoreForTests();
   await initializeStore({ backend: remote });
+  const initialCount = remote.backups.length;
+  assert.equal(initialCount, 1, 'fresh remote gets an initial migration backup');
 
   const registered = registerPatient(getState(), PATIENT);
   assert.equal(registered.ok, true);
   await flushPersistence();
-  assert.equal(remote.backups.length, 1);
+  assert.equal(remote.backups.length, initialCount + 1);
 
   getState().patients[0].status = 'completed';
   save();
   await flushPersistence();
-  assert.equal(remote.backups.length, 2, 'status change should create a backup');
+  assert.equal(remote.backups.length, initialCount + 2, 'status change should create a backup');
   assert.equal(remote.backups.at(-1).snapshot.patients[0].status, 'completed');
 
   getState().patients[0].address = 'Updated Backup Road';
   save();
   await flushPersistence();
-  assert.equal(remote.backups.length, 3, 'address change should create a backup');
+  assert.equal(remote.backups.length, initialCount + 3, 'address change should create a backup');
   assert.equal(remote.backups.at(-1).snapshot.patients[0].address, 'Updated Backup Road');
 
   const unchangedCount = remote.backups.length;
@@ -274,7 +276,7 @@ test('every meaningful patient change is backed up immediately, including status
   assert.equal(remote.backups.length, unchangedCount, 'updatedAt-only save must not duplicate a backup');
 
   const listed = await listBackups(5);
-  assert.equal(listed.length, 3);
+  assert.equal(listed.length, initialCount + 3);
   assert.equal(listed[0].patient_count, 1);
 });
 
@@ -286,14 +288,15 @@ test('startup sync backs up main state when the latest backup is older or missin
   const registered = registerPatient(getState(), PATIENT);
   assert.equal(registered.ok, true);
   await flushPersistence();
-  assert.equal(remote.backups.length, 1);
+  const beforeStartup = remote.backups.length;
+  assert.equal(beforeStartup, 2);
 
   remote.main.patients[0].status = 'completed';
   freshDir();
   resetStoreForTests();
   const info = await initializeStore({ backend: remote });
   assert.equal(info.source, 'database');
-  assert.equal(remote.backups.length, 2, 'startup should back up the newer main state');
+  assert.equal(remote.backups.length, beforeStartup + 1, 'startup should back up the newer main state');
   assert.equal(remote.backups.at(-1).reason, 'startup-sync');
   assert.equal(remote.backups.at(-1).snapshot.patients[0].status, 'completed');
 });
