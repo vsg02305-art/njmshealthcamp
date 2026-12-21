@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest, formatDateTime, formatTime, usePolling } from './api.js';
 import { LoadingBlock } from './public.jsx';
@@ -99,40 +99,7 @@ export default function CoordinatorDashboardPage() {
   );
   const [copied, setCopied] = useState(false);
   const [search, setSearch] = useState('');
-  const patientSliderRef = useRef(null);
-  const [sliderEdges, setSliderEdges] = useState({ canPrev: false, canNext: false });
-  const patientCount = Array.isArray(data?.patients) ? data.patients.length : 0;
   const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}/coordinator` : '/coordinator';
-
-  const syncSliderEdges = () => {
-    const track = patientSliderRef.current;
-    if (!track) return;
-    const maxScroll = track.scrollWidth - track.clientWidth;
-    setSliderEdges({
-      canPrev: track.scrollLeft > 4,
-      canNext: maxScroll > 4 && track.scrollLeft < maxScroll - 4,
-    });
-  };
-
-  const scrollPatientSlider = (direction) => {
-    const track = patientSliderRef.current;
-    if (!track) return;
-    const card = track.querySelector('.coord-patient-card');
-    const amount = card ? card.getBoundingClientRect().width + 12 : Math.max(240, track.clientWidth * 0.8);
-    track.scrollBy({ left: direction * amount, behavior: 'smooth' });
-  };
-
-  useEffect(() => {
-    const track = patientSliderRef.current;
-    if (!track) return undefined;
-    track.scrollLeft = 0;
-    const frame = requestAnimationFrame(syncSliderEdges);
-    window.addEventListener('resize', syncSliderEdges);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('resize', syncSliderEdges);
-    };
-  }, [search, patientCount]);
 
   const copyLink = async () => {
     try {
@@ -338,27 +305,11 @@ export default function CoordinatorDashboardPage() {
               </p>
             ) : (
               <div
-                className="coord-patient-slider"
+                className="coord-patient-scroll"
                 role="region"
-                aria-roledescription="carousel"
-                aria-label="Registered patients slider"
+                aria-label="Scrollable registered patients list"
+                tabIndex={0}
               >
-                <button
-                  type="button"
-                  className="coord-slider-btn"
-                  onClick={() => scrollPatientSlider(-1)}
-                  disabled={!sliderEdges.canPrev}
-                  aria-label="Previous registered patients"
-                >
-                  ‹
-                </button>
-                <div
-                  className="coord-patient-viewport"
-                  ref={patientSliderRef}
-                  onScroll={syncSliderEdges}
-                  tabIndex={0}
-                  aria-label="Swipe or use the arrows to browse registered patients"
-                >
                   <ul className="coord-patient-list">
                     {filteredPatients.map((patient) => {
                   const phone = phoneParts(patient.phone);
@@ -387,16 +338,6 @@ export default function CoordinatorDashboardPage() {
                   );
                 })}
                   </ul>
-                </div>
-                <button
-                  type="button"
-                  className="coord-slider-btn"
-                  onClick={() => scrollPatientSlider(1)}
-                  disabled={!sliderEdges.canNext}
-                  aria-label="Next registered patients"
-                >
-                  ›
-                </button>
               </div>
             )}
           </div>
