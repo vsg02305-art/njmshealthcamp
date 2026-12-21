@@ -7,6 +7,7 @@ import {
   RegistrationGate,
 } from './public.jsx';
 import StaffApp from './staff.jsx';
+import CoordinatorDashboardPage from './coordinator.jsx';
 
 export default function App() {
   return (
@@ -15,6 +16,8 @@ export default function App() {
       <Route path="/register" element={<RegistrationGate />} />
       <Route path="/confirmation" element={<ConfirmationPage />} />
       <Route path="/queue" element={<LiveQueueGate />} />
+      <Route path="/coordinator" element={<CoordinatorDashboardPage />} />
+      <Route path="/dashboard" element={<Navigate to="/coordinator" replace />} />
       <Route path="/closed" element={<ClosedPage />} />
       <Route path="/staff" element={<StaffApp />} />
       <Route path="/staff/*" element={<StaffApp />} />

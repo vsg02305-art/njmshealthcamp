@@ -80,6 +80,9 @@ export function SiteHeader({ event, state }) {
           <Link className={`header-link ${activeView === 'queue' ? 'active' : ''}`} to="/queue">
             Live Queue
           </Link>
+          <Link className="header-link" to="/coordinator">
+            Coordinator
+          </Link>
           <Link className="header-link" to="/staff">
             Staff
           </Link>
