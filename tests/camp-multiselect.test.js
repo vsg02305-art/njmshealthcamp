@@ -18,6 +18,7 @@ const { EVENT, SLOTS, SPECIALTIES } = await import('../server/constants.js');
 const {
   buildPublicStatus,
   callNextForSpecialty,
+  deletePatient,
   finishPatient,
   normalizeSlotId,
   patientHasSpecialty,
@@ -51,19 +52,23 @@ function freshState() {
   return state;
 }
 
-test('camp runs 9 AM to 2 PM with four one-hour slots and a 1 PM turn', () => {
+test('camp runs 9 AM to 2 PM with five one-hour slots including noon and a 1 PM turn', () => {
   assert.equal(EVENT.time, '9:00 AM to 2:00 PM');
+  assert.equal(EVENT.title, 'NJMS Arogya Health Camp 2026');
   assert.deepEqual(
     SLOTS.map((slot) => [slot.id, slot.index, slot.start, slot.end]),
     [
       ['S1', 1, '9:00 AM', '10:00 AM'],
       ['S2', 2, '10:00 AM', '11:00 AM'],
       ['S3', 3, '11:00 AM', '12:00 PM'],
-      ['S4', 4, '1:00 PM', '2:00 PM'],
+      ['S4', 4, '12:00 PM', '1:00 PM'],
+      ['S5', 5, '1:00 PM', '2:00 PM'],
     ],
   );
   assert.equal(normalizeSlotId('S1'), 'S1');
   assert.equal(normalizeSlotId('4'), 'S4');
+  assert.equal(normalizeSlotId('S5'), 'S5');
+  assert.equal(normalizeSlotId('5'), 'S5');
   assert.equal(normalizeSlotId('S3'), 'S3');
 });
 
@@ -174,7 +179,13 @@ test('public API and staff queue filter support the new schedule and multiple sp
   assert.equal(boot.event.time, '9:00 AM to 2:00 PM');
   assert.deepEqual(
     boot.slots.map((slot) => slot.label),
-    ['9:00 AM – 10:00 AM', '10:00 AM – 11:00 AM', '11:00 AM – 12:00 PM', '1:00 PM – 2:00 PM'],
+    [
+      '9:00 AM – 10:00 AM',
+      '10:00 AM – 11:00 AM',
+      '11:00 AM – 12:00 PM',
+      '12:00 PM – 1:00 PM',
+      '1:00 PM – 2:00 PM',
+    ],
   );
 
   const registrationRes = await fetch(`${base}/api/public/registrations`, {

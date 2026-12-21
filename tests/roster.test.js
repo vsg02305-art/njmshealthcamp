@@ -24,12 +24,19 @@ test('camp schedule, patient deletion and roster exports', async (t) => {
   const { server, base } = await startServer();
   t.after(() => server.close());
 
-  // --- Schedule: 9 AM to 2 PM with four slots ---
+  // --- Schedule: 9 AM to 2 PM with five slots including 12–1 PM ---
   const bootstrap = await (await fetch(`${base}/api/public/bootstrap`)).json();
   assert.equal(bootstrap.event.time, '9:00 AM to 2:00 PM');
+  assert.equal(bootstrap.event.title, 'NJMS Arogya Health Camp 2026');
   assert.deepEqual(
     bootstrap.slots.map((s) => s.label),
-    ['9:00 AM – 10:00 AM', '10:00 AM – 11:00 AM', '11:00 AM – 12:00 PM', '1:00 PM – 2:00 PM'],
+    [
+      '9:00 AM – 10:00 AM',
+      '10:00 AM – 11:00 AM',
+      '11:00 AM – 12:00 PM',
+      '12:00 PM – 1:00 PM',
+      '1:00 PM – 2:00 PM',
+    ],
   );
 
   // --- Staff login ---
@@ -209,6 +216,8 @@ test('multi-specialty registration, self-service delete and column-wise exports'
     slotId: 'S2',
   });
   assert.equal(reReg.status, 201);
+  const reRegBody = await reReg.json();
+  assert.equal(reRegBody.registration.token, token);
 });
 
 /** Reads an entry's compressed bytes from our simple stored-deflate zip writer. */
