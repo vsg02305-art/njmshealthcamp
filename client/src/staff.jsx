@@ -782,25 +782,6 @@ function QueueConsole({ data, perform, busy }) {
     }
   }
 
-  async function deletePatientFromQueue(patient) {
-    setNotice(null);
-    const res = await perform(() =>
-      apiRequest(`/api/staff/patients/${patient.id}`, { method: 'DELETE', staff: true }),
-    );
-    if (!res.ok) {
-      setNotice({
-        type: 'error',
-        text: (res.error && res.error.message) || 'Unable to delete the patient from the queue.',
-      });
-      return;
-    }
-    setPendingDelete(null);
-    setNotice({
-      type: 'success',
-      text: `Token #${patient.token} — ${patient.name} deleted from the queue.`,
-    });
-  }
-
   async function exportQueue(format) {
     if (exporting) return;
     setNotice(null);
@@ -887,36 +868,6 @@ function QueueConsole({ data, perform, busy }) {
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
-        {pendingDelete && (
-          <div className="alert alert-error delete-confirm" role="alertdialog" aria-labelledby="delete-patient-title">
-            <div>
-              <strong id="delete-patient-title">
-                Delete Token #{pendingDelete.token} — {pendingDelete.name} from the queue?
-              </strong>
-              <p className="small" style={{ margin: '4px 0 0' }}>
-                This permanently removes the patient record and frees the timeslot seat. This action cannot be undone.
-              </p>
-            </div>
-            <div className="btn-row">
-              <button
-                type="button"
-                className="btn btn-danger btn-sm"
-                disabled={busy}
-                onClick={() => deletePatientFromQueue(pendingDelete)}
-              >
-                {busy ? 'Deleting…' : 'Delete Patient'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                disabled={busy}
-                onClick={() => setPendingDelete(null)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
         <div className="queue-head">
           <div>
             <h3>Patient Queue</h3>
