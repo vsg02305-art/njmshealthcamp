@@ -106,28 +106,6 @@ function listLocalBackupFiles() {
   }
 }
 
-function readLatestLocalBackup() {
-  for (const name of listLocalBackupFiles().slice(0, 5)) {
-    const file = path.join(backupDir(), name);
-    try {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-      const restored = normalizeState(parsed);
-      let mtime = Date.now();
-      try {
-        mtime = fs.statSync(file).mtimeMs;
-      } catch {
-        // Use current time when the file metadata is unavailable.
-      }
-      lastLocalBackupSignature = patientSignature(restored);
-      lastLocalBackupAt = mtime;
-      return { state: restored, source: 'local-backup', file };
-    } catch {
-      // Try the next older backup if this snapshot is unreadable.
-    }
-  }
-  return null;
-}
-
 function maybeWriteLocalBackup(snapshot, { force = false, reason = 'automatic' } = {}) {
   const signature = patientSignature(snapshot);
   const now = Date.now();

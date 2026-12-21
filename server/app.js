@@ -12,7 +12,7 @@ import {
   PUBLIC_VIEWS,
   PUBLIC_VIEW_LABELS,
 } from './constants.js';
-import { getState, save } from './store.js';
+import { flushPersistence, getState, save } from './store.js';
 import {
   buildPublicStatus,
   callNextForSpecialty,
@@ -163,6 +163,35 @@ export function createApp() {
   app.use('/api/staff/import', express.text({ type: ['text/csv', 'text/plain', 'application/csv'], limit: '2mb' }));
   app.use(express.json({ limit: '200kb' }));
 
+  // Mutating requests wait for the durable database write before responding.
+  app.use((req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD') return next();
+    const sendJson = res.json.bind(res);
+    let flushed = false;
+    res.json = (body) => {
+      if (flushed) return res;
+      flushed = true;
+      flushPersistence()
+        .then(() => {
+          if (!res.headersSent) sendJson(body);
+        })
+        .catch((err) => {
+          console.error('[api] unable to save data durably:', err.message);
+          if (res.headersSent) {
+            res.end();
+            return;
+          }
+          res.status(503);
+          sendJson({
+            error: 'The data could not be saved to durable storage. Please try again.',
+            code: 'storage_unavailable',
+          });
+        });
+      return res;
+    };
+    next();
+  });
+
   // ---------- health ----------
   app.get('/api/health', (req, res) => res.json({ ok: true, app: EVENT.appName }));
 
@@ -248,6 +277,13 @@ export function createApp() {
   // ---------- staff consoles ----------
   app.get('/api/staff/overview', requireStaff, (req, res) => {
     res.json(staffOverview(getState()));
+  });
+
+  app.get('/api/staff/backup', requireStaff, (req, res) => {
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="njms-camp-backup-${stamp}.json"`);
+    return res.send(JSON.stringify(getState(), null, 2));
   });
 
   app.put('/api/staff/capacity', requireStaff, (req, res) => {
