@@ -103,7 +103,7 @@ test('coordinator dashboard payload returns aggregate counts without personal de
 test('GET /api/public/coordinator returns live aggregate-only JSON without auth', async (t) => {
   const app = createApp();
   const server = await new Promise((resolve, reject) => {
-    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+    const listener = app.listen(0, '0.0.0.0', () => resolve(listener));
     listener.on('error', reject);
   });
   t.after(() => new Promise((resolve) => server.close(resolve)));
