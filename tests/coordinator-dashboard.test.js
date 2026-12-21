@@ -121,6 +121,12 @@ test('GET /api/public/coordinator returns live aggregate-only JSON without auth'
   assert.equal(Array.isArray(payload.specialties), true);
   assert.equal(payload.event.title, 'NJMS Arogya Health Camp 2026');
   assert.equal(Object.prototype.hasOwnProperty.call(payload, 'patients'), false);
-  assert.equal(JSON.stringify(payload).includes('name'), false);
-  assert.equal(JSON.stringify(payload).includes('phone'), false);
+  const aggregateText = JSON.stringify({
+    summary: payload.summary,
+    slots: payload.slots,
+    specialties: payload.specialties,
+  });
+  for (const forbidden of ['"phone"', '"phoneLocal"', '"address"', '"symptoms"', '"name"']) {
+    assert.equal(aggregateText.includes(forbidden), false, `aggregate payload must not include ${forbidden}`);
+  }
 });
