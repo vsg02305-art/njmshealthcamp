@@ -12,7 +12,7 @@ import {
   PUBLIC_VIEWS,
   PUBLIC_VIEW_LABELS,
 } from './constants.js';
-import { flushPersistence, getState, listBackups, save } from './store.js';
+import { flushPersistence, getState, listBackups, listRegistrations, save } from './store.js';
 import {
   buildPublicStatus,
   callNextForSpecialty,
@@ -295,6 +295,18 @@ export function createApp() {
     } catch (err) {
       console.error('[api] unable to read backup history:', err.message);
       return res.status(503).json({ error: 'Unable to read backup history.' });
+    }
+  });
+
+  app.get('/api/staff/registrations', requireStaff, async (req, res) => {
+    try {
+      const requested = Number.parseInt(req.query.limit, 10);
+      const limit = Number.isFinite(requested) ? requested : 500;
+      const registrations = await listRegistrations(limit);
+      return res.json({ registrations, count: registrations.length });
+    } catch (err) {
+      console.error('[api] unable to read registration table:', err.message);
+      return res.status(503).json({ error: 'Unable to read registration table.' });
     }
   });
 

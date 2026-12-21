@@ -328,6 +328,12 @@ export async function listBackups(limit = 20) {
   return backend.listBackups(limit);
 }
 
+export async function listRegistrations(limit = 500) {
+  await flushPersistence();
+  if (!backend || typeof backend.listRegistrations !== 'function') return [];
+  return backend.listRegistrations(limit);
+}
+
 export function getPersistenceInfo() {
   return { ...initInfo, durable: Boolean(backend) };
 }

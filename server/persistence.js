@@ -1,8 +1,180 @@
 import pg from 'pg';
+import { EVENT, SLOTS, SPECIALTIES } from './constants.js';
 
 const STATE_ID = 'camp';
 const BACKUP_INTERVAL_MS = 30 * 60 * 1000;
 const MAX_BACKUPS = 50;
+const MAX_REGISTRATIONS = 500;
+
+const REGISTRATION_COLUMNS = [
+  'id',
+  'token',
+  'name',
+  'age',
+  'gender',
+  'phone',
+  'phone_local',
+  'address',
+  'specialty',
+  'specialties',
+  'specialty_labels',
+  'department',
+  'doctor',
+  'slot_id',
+  'slot_label',
+  'symptoms',
+  'source',
+  'status',
+  'event_name',
+  'event_date',
+  'event_time',
+  'event_venue',
+  'created_at',
+  'called_at',
+  'completed_at',
+  'absent_at',
+];
+
+const REGISTRATION_TABLE_DDL = `
+  CREATE TABLE IF NOT EXISTS public.registration (
+    id uuid PRIMARY KEY,
+    token integer NOT NULL UNIQUE,
+    name text NOT NULL,
+    age integer NOT NULL,
+    gender text NOT NULL,
+    phone text NOT NULL,
+    phone_local text NOT NULL DEFAULT '',
+    address text NOT NULL,
+    specialty text NOT NULL,
+    specialties text[] NOT NULL DEFAULT ARRAY[]::text[],
+    specialty_labels text[] NOT NULL DEFAULT ARRAY[]::text[],
+    department text,
+    doctor text,
+    slot_id text NOT NULL,
+    slot_label text NOT NULL,
+    symptoms text NOT NULL DEFAULT '',
+    source text NOT NULL,
+    status text NOT NULL,
+    event_name text NOT NULL DEFAULT ${quoteSql(EVENT.appName)},
+    event_date text NOT NULL DEFAULT ${quoteSql(EVENT.dateShort)},
+    event_time text NOT NULL DEFAULT ${quoteSql(EVENT.time)},
+    event_venue text NOT NULL DEFAULT ${quoteSql(EVENT.venue)},
+    created_at timestamptz NOT NULL DEFAULT now(),
+    called_at timestamptz,
+    completed_at timestamptz,
+    absent_at timestamptz,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS registration_status_idx ON public.registration (status);
+  CREATE INDEX IF NOT EXISTS registration_slot_idx ON public.registration (slot_id);
+  CREATE INDEX IF NOT EXISTS registration_phone_idx ON public.registration (phone);
+`;
+
+const REGISTRATION_UPSERT_SQL = `
+  INSERT INTO public.registration (${REGISTRATION_COLUMNS.join(', ')})
+  VALUES (${REGISTRATION_COLUMNS.map((_, index) => `$${index + 1}`).join(', ')})
+  ON CONFLICT (id) DO UPDATE SET
+    ${REGISTRATION_COLUMNS.filter((column) => column !== 'id')
+      .map((column) => `${column} = EXCLUDED.${column}`)
+      .join(',\n    ')},
+    updated_at = now()
+`;
+
+const REGISTRATION_SELECT_SQL = `
+  SELECT ${REGISTRATION_COLUMNS.join(', ')}, updated_at
+  FROM public.registration
+  ORDER BY token ASC
+  LIMIT $1
+`;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SPECIALTY_BY_ID = new Map(SPECIALTIES.map((specialty) => [specialty.id, specialty]));
+const SLOT_BY_ID = new Map(SLOTS.map((slot) => [slot.id, slot]));
+
+function quoteSql(value) {
+  return `'${String(value ?? '').replace(/'/g, "''")}'`;
+}
+
+function uniqueStrings(values) {
+  return [...new Set((Array.isArray(values) ? values : [values]).map((value) => String(value ?? '').trim()).filter(Boolean))];
+}
+
+function timestampOrNull(value) {
+  if (!value) return null;
+  const parsed = Date.parse(String(value));
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+}
+
+function phoneLocalFrom(patient) {
+  if (patient.phoneLocal) return String(patient.phoneLocal).replace(/\D/g, '');
+  let digits = String(patient.phone || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  return digits;
+}
+
+function registrationRow(patient) {
+  const specialties = Array.isArray(patient.specialties) && patient.specialties.length
+    ? uniqueStrings(patient.specialties)
+    : uniqueStrings([patient.specialty]);
+  const primarySpecialty = String(patient.specialty || specialties[0] || '');
+  const specialtyLabels = specialties.map((id) => (SPECIALTY_BY_ID.get(id) || {}).formLabel || id);
+  const departments = uniqueStrings(
+    specialties.map((id) => (SPECIALTY_BY_ID.get(id) || {}).department).filter(Boolean),
+  );
+  const doctors = uniqueStrings(
+    specialties.map((id) => (SPECIALTY_BY_ID.get(id) || {}).doctor).filter(Boolean),
+  );
+  const slot = SLOT_BY_ID.get(String(patient.slotId || ''));
+  const createdAt = timestampOrNull(patient.createdAt) || new Date().toISOString();
+  return {
+    id: String(patient.id || ''),
+    token: Math.trunc(Number(patient.token) || 0),
+    name: String(patient.name || ''),
+    age: Math.trunc(Number(patient.age) || 0),
+    gender: String(patient.gender || ''),
+    phone: String(patient.phone || ''),
+    phone_local: phoneLocalFrom(patient),
+    address: String(patient.address || ''),
+    specialty: primarySpecialty,
+    specialties,
+    specialty_labels: specialtyLabels,
+    department: departments.length ? departments.join(', ') : null,
+    doctor: doctors.length ? doctors.join(', ') : null,
+    slot_id: String(patient.slotId || ''),
+    slot_label: slot ? slot.label : String(patient.slotId || ''),
+    symptoms: String(patient.symptoms || ''),
+    source: String(patient.source || 'online'),
+    status: String(patient.status || 'waiting'),
+    event_name: EVENT.appName,
+    event_date: EVENT.dateShort,
+    event_time: EVENT.time,
+    event_venue: EVENT.venue,
+    created_at: createdAt,
+    called_at: timestampOrNull(patient.calledAt),
+    completed_at: timestampOrNull(patient.completedAt),
+    absent_at: timestampOrNull(patient.absentAt),
+  };
+}
+
+async function syncRegistrations(client, snapshot) {
+  const patients = Array.isArray(snapshot && snapshot.patients) ? snapshot.patients : [];
+  const rows = patients
+    .filter((patient) => patient && UUID_RE.test(String(patient.id || '')) && Number(patient.token) > 0)
+    .map(registrationRow);
+
+  for (const row of rows) {
+    await client.query(
+      REGISTRATION_UPSERT_SQL,
+      REGISTRATION_COLUMNS.map((column) => row[column]),
+    );
+  }
+  await client.query(
+    'DELETE FROM public.registration WHERE NOT (id = ANY($1::uuid[]))',
+    [rows.map((row) => row.id)],
+  );
+  return rows.length;
+}
 
 function normalizeCa(cert) {
   if (!cert) return undefined;
@@ -95,10 +267,36 @@ export function createPostgresBackend(options = {}) {
           );
           CREATE INDEX IF NOT EXISTS camp_backups_created_at_idx
             ON public.camp_backups (created_at DESC);
+          ${REGISTRATION_TABLE_DDL}
           ALTER TABLE public.camp_state ENABLE ROW LEVEL SECURITY;
           ALTER TABLE public.camp_backups ENABLE ROW LEVEL SECURITY;
-          REVOKE ALL ON TABLE public.camp_state, public.camp_backups FROM PUBLIC;
+          ALTER TABLE public.registration ENABLE ROW LEVEL SECURITY;
+          REVOKE ALL ON TABLE public.camp_state, public.camp_backups, public.registration FROM PUBLIC;
         `);
+
+        // Backfill the normalized registration table from the existing JSON state
+        // without changing or deleting the saved state itself.
+        const current = await pool.query(
+          'SELECT payload FROM public.camp_state WHERE id = $1',
+          [STATE_ID],
+        );
+        if (current.rows[0]) {
+          const client = await pool.connect();
+          try {
+            await client.query('BEGIN');
+            await syncRegistrations(client, parsePayload(current.rows[0].payload));
+            await client.query('COMMIT');
+          } catch (err) {
+            try {
+              await client.query('ROLLBACK');
+            } catch {
+              // Ignore rollback errors; report the original failure.
+            }
+            throw err;
+          } finally {
+            client.release();
+          }
+        }
       })().catch((err) => {
         schemaPromise = null;
         throw err;
@@ -148,15 +346,30 @@ export function createPostgresBackend(options = {}) {
     }
 
     const snapshot = parsePayload(backup.rows[0].payload);
-    await pool.query(
-      `INSERT INTO public.camp_state (id, payload, version, updated_at)
-       VALUES ($1, $2::jsonb, 1, now())
-       ON CONFLICT (id) DO UPDATE
-         SET payload = EXCLUDED.payload,
-             version = public.camp_state.version + 1,
-             updated_at = now()`,
-      [STATE_ID, JSON.stringify(snapshot)],
-    );
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO public.camp_state (id, payload, version, updated_at)
+         VALUES ($1, $2::jsonb, 1, now())
+         ON CONFLICT (id) DO UPDATE
+           SET payload = EXCLUDED.payload,
+               version = public.camp_state.version + 1,
+               updated_at = now()`,
+        [STATE_ID, JSON.stringify(snapshot)],
+      );
+      await syncRegistrations(client, snapshot);
+      await client.query('COMMIT');
+    } catch (err) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Ignore rollback errors; report the original failure.
+      }
+      throw err;
+    } finally {
+      client.release();
+    }
     lastBackupSignature = stateSignature(snapshot);
     lastBackupAt = new Date(backup.rows[0].created_at).getTime() || Date.now();
     return {
@@ -209,6 +422,7 @@ export function createPostgresBackend(options = {}) {
         lastBackupAt = new Date(inserted.rows[0].created_at).getTime() || now;
         lastBackupSignature = signature;
       }
+      await syncRegistrations(client, snapshot);
       await client.query('COMMIT');
       return { version: 1, backedUp: shouldBackup };
     } catch (err) {
@@ -234,12 +448,20 @@ export function createPostgresBackend(options = {}) {
     return result.rows;
   }
 
+  async function listRegistrations(limit = MAX_REGISTRATIONS) {
+    await migrate();
+    const safeLimit = Math.max(1, Math.min(Number(limit) || MAX_REGISTRATIONS, MAX_REGISTRATIONS));
+    const result = await pool.query(REGISTRATION_SELECT_SQL, [safeLimit]);
+    return result.rows;
+  }
+
   return {
     kind: 'postgres',
     migrate,
     load,
     save,
     listBackups,
+    listRegistrations,
     async close() {
       await pool.end();
     },
