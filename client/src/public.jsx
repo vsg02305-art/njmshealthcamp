@@ -429,7 +429,7 @@ export function RegistrationPage() {
     setDuplicate(null);
 
     const clientErrors = {};
-    if (!selectedSlot) clientErrors.slotId = 'Select one of the 4 available timeslots.';
+    if (!selectedSlot) clientErrors.slotId = `Select one of the ${slots.length} available timeslots.`;
     const name = form.name.trim().replace(/\s+/g, ' ');
     if (!name) clientErrors.name = 'Full name is required.';
     else if (name.length < 2) clientErrors.name = 'Full name must be at least 2 characters.';
@@ -509,7 +509,7 @@ export function RegistrationPage() {
             <div>
               <h2>Register for the Camp</h2>
               <p>
-                {booked} of {totalCapacity} pre-registration seats booked across 4 timeslots
+                {booked} of {totalCapacity} pre-registration seats booked across {slots.length} timeslots
               </p>
             </div>
           </div>
@@ -522,7 +522,7 @@ export function RegistrationPage() {
           )}
           {registrationOpen && allSlotsFull && (
             <div className="alert alert-warn" role="status">
-              <strong>All pre-registration slots are full.</strong> All 4 timeslots have reached their seat limit. Walk-in
+              <strong>All pre-registration slots are full.</strong> All {slots.length} timeslots have reached their seat limit. Walk-in
               registration is available at the venue on camp day.
             </div>
           )}

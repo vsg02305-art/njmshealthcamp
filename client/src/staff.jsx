@@ -330,7 +330,7 @@ function ControlConsole({ data, perform, busy }) {
       const r = res.result;
       setCapNotice({
         type: 'success',
-        text: `Timeslot limits updated — ${r.totalCapacity} total seats across the 4 timeslots. Public registration, walk-ins and CSV uploads now enforce the new limits.`,
+        text: `Timeslot limits updated — ${r.totalCapacity} total seats across ${data.slots.length} timeslots. Public registration, walk-ins and CSV uploads now enforce the new limits.`,
       });
     } else {
       const err = res.error;
@@ -532,7 +532,7 @@ function ControlConsole({ data, perform, busy }) {
               Reset to Current
             </button>
             <span className="small muted">
-              Total seats across all 4 timeslots: <strong>{totalCapacity}</strong>
+              Total seats across all {data.slots.length} timeslots: <strong>{totalCapacity}</strong>
             </span>
           </div>
         </form>
