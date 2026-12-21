@@ -67,7 +67,20 @@ export default function CoordinatorDashboardPage() {
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else {
+        const area = document.createElement('textarea');
+        area.value = shareUrl;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        const copiedOk = document.execCommand && document.execCommand('copy');
+        area.remove();
+        if (!copiedOk) throw new Error('Clipboard unavailable');
+      }
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
