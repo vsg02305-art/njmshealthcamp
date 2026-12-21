@@ -284,8 +284,9 @@ export function createPostgresBackend(options = {}) {
           const client = await pool.connect();
           try {
             await client.query('BEGIN');
-            await syncRegistrations(client, parsePayload(current.rows[0].payload));
+            const backfilled = await syncRegistrations(client, parsePayload(current.rows[0].payload));
             await client.query('COMMIT');
+            console.log(`[store] public.registration backfilled with ${backfilled} rows`);
           } catch (err) {
             try {
               await client.query('ROLLBACK');
