@@ -514,8 +514,9 @@ function lowestToken(list) {
 }
 
 /**
- * Aggregate-only payload for the coordinator live dashboard.
- * Deliberately excludes patient names, phone numbers, addresses and symptoms.
+ * Coordinator live dashboard payload: aggregate counts plus the minimal patient
+ * list needed for lookup (name, contact number, token, slot and status).
+ * Addresses, symptoms and other private details are deliberately excluded.
  */
 export function buildCoordinatorDashboard(state) {
   const status = buildPublicStatus(state);
@@ -537,6 +538,23 @@ export function buildCoordinatorDashboard(state) {
     if (!patient.createdAt) return latest;
     return !latest || patient.createdAt > latest ? patient.createdAt : latest;
   }, null);
+
+  const contactPatients = [...patients]
+    .sort((a, b) => Number(a.token) - Number(b.token))
+    .map((patient) => {
+      const rawPhone = String(patient.phoneLocal || patient.phone || '');
+      const normalized = normalizePhone(rawPhone);
+      return {
+        id: patient.id,
+        token: patient.token,
+        name: patient.name || '',
+        phone: normalized ? normalized.local : rawPhone.replace(/\D/g, ''),
+        specialtyLabel: patientSpecialtiesLabel(patient),
+        slotLabel: slotLabel(patient.slotId),
+        status: patient.status || 'waiting',
+        createdAt: patient.createdAt || null,
+      };
+    });
 
   return {
     event: {
@@ -568,6 +586,7 @@ export function buildCoordinatorDashboard(state) {
       sourceCounts,
       lastRegisteredAt,
     },
+    patients: contactPatients,
     slots: slots.map((slot) => ({
       id: slot.id,
       index: slot.index,

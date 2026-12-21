@@ -16,6 +16,41 @@ const SOURCE_LABELS = {
   other: 'Other',
 };
 
+const STATUS_LABELS = {
+  waiting: 'Waiting',
+  'in-progress': 'In Consultation',
+  completed: 'Completed',
+  absent: 'Absent',
+};
+
+const STATUS_BADGES = {
+  waiting: 'badge-waiting',
+  'in-progress': 'badge-gold',
+  completed: 'badge-completed',
+  absent: 'badge-absent',
+};
+
+function phoneParts(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  let local = digits;
+  if (local.length === 12 && local.startsWith('91')) local = local.slice(2);
+  else if (local.length === 11 && local.startsWith('0')) local = local.slice(1);
+  if (/^[6-9]\d{9}$/.test(local)) {
+    return {
+      display: `+91 ${local.slice(0, 5)} ${local.slice(5)}`,
+      tel: `+91${local}`,
+    };
+  }
+  return { display: raw ? String(raw) : '—', tel: digits ? `+${digits}` : '' };
+}
+
+function normalizePhoneQuery(value) {
+  let digits = String(value || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  return digits;
+}
+
 function pct(value, total) {
   if (!total) return 0;
   return Math.min(100, Math.round((Number(value) / Number(total)) * 100));
@@ -50,7 +85,7 @@ function DashboardChrome({ event, children }) {
           <p>
             <strong>{event?.title || 'NJMS Arogya Health Camp 2026'}</strong> · Coordinator Live Dashboard
           </p>
-          <p>Live aggregate counts only · No patient personal details are displayed on this page.</p>
+          <p>Contains registration counts and patient contact details · Share only with authorized coordinators.</p>
         </div>
       </footer>
     </div>
@@ -63,6 +98,7 @@ export default function CoordinatorDashboardPage() {
     5000,
   );
   const [copied, setCopied] = useState(false);
+  const [search, setSearch] = useState('');
   const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}/coordinator` : '/coordinator';
 
   const copyLink = async () => {
@@ -107,7 +143,7 @@ export default function CoordinatorDashboardPage() {
           <div className="container" style={{ maxWidth: 820 }}>
             <div className="card">
               <span className="eyebrow">Coordinator Dashboard</span>
-              <h2>Unable to load live registration counts</h2>
+              <h2>Unable to load live coordinator dashboard</h2>
               <p className="muted">{error?.message || 'Please try again in a moment.'}</p>
               <button type="button" className="btn btn-outline" onClick={() => refresh()}>
                 Retry
@@ -121,6 +157,27 @@ export default function CoordinatorDashboardPage() {
 
   const { event, state, summary, slots, specialties, generatedAt } = data;
   const sourceEntries = Object.entries(summary.sourceCounts || {}).filter(([, count]) => count > 0);
+  const patientList = Array.isArray(data.patients) ? data.patients : [];
+  const rawQuery = search.trim();
+  const query = rawQuery.toLowerCase();
+  const phoneQuery = normalizePhoneQuery(rawQuery);
+  const isPhoneQuery = phoneQuery.length > 0 && /^[+\d\s()-]+$/.test(rawQuery);
+  const filteredPatients = patientList.filter((patient) => {
+    if (!query) return true;
+    const name = String(patient.name || '').toLowerCase();
+    const token = String(patient.token ?? '').toLowerCase();
+    const specialty = String(patient.specialtyLabel || '').toLowerCase();
+    const slot = String(patient.slotLabel || '').toLowerCase();
+    const phone = String(patient.phone || '').replace(/\D/g, '');
+    const tokenMatch = query === token || query === `#${token}`;
+    return (
+      name.includes(query) ||
+      specialty.includes(query) ||
+      slot.includes(query) ||
+      tokenMatch ||
+      (isPhoneQuery && phone.includes(phoneQuery))
+    );
+  });
 
   return (
     <DashboardChrome event={event}>
@@ -132,8 +189,8 @@ export default function CoordinatorDashboardPage() {
                 <span className="eyebrow">Coordinator Live Dashboard</span>
                 <h2 id="coordinator-title">{event.title}</h2>
                 <p className="muted">
-                  Live registration numbers for coordinators. Counts refresh automatically every 5 seconds and
-                  never show patient names, phone numbers or other personal details.
+                  Live registration numbers and contact details for coordinators. Data refreshes automatically every
+                  5 seconds. Share this page only with authorized coordinators.
                 </p>
               </div>
               <div className="coordinator-live-box">
@@ -209,6 +266,72 @@ export default function CoordinatorDashboardPage() {
                 <strong>{summary.absent}</strong>
               </div>
             </div>
+          </div>
+
+          <div className="card coordinator-block">
+            <div className="coord-section-head">
+              <div>
+                <h3>Registered Patients</h3>
+                <p className="muted">
+                  Name and contact number for every registered patient. Search by name, phone number or token.
+                </p>
+              </div>
+              <span className="badge badge-gold">
+                {filteredPatients.length} of {patientList.length} shown
+              </span>
+            </div>
+            <div className="coord-search-row" role="search">
+              <input
+                id="coordinator-patient-search"
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search by name, contact number or token"
+                aria-label="Search registered patients"
+                autoComplete="off"
+              />
+              {search && (
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setSearch('')}>
+                  Clear search
+                </button>
+              )}
+            </div>
+            {patientList.length === 0 ? (
+              <p className="coord-patient-empty muted">No registrations yet.</p>
+            ) : filteredPatients.length === 0 ? (
+              <p className="coord-patient-empty muted" role="status">
+                No registered patients match {rawQuery}.
+              </p>
+            ) : (
+              <ul className="coord-patient-list">
+                {filteredPatients.map((patient) => {
+                  const phone = phoneParts(patient.phone);
+                  const status = patient.status || 'waiting';
+                  return (
+                    <li className="coord-patient-card" key={patient.id || patient.token}>
+                      <span className="coord-patient-token">#{patient.token}</span>
+                      <div className="coord-patient-main">
+                        <strong className="coord-patient-name">{patient.name || '—'}</strong>
+                        <span className="coord-patient-meta">
+                          {[patient.slotLabel, patient.specialtyLabel].filter(Boolean).join(' · ') || '—'}
+                        </span>
+                      </div>
+                      <div className="coord-patient-contact">
+                        <span className={`badge ${STATUS_BADGES[status] || 'badge-waiting'}`}>
+                          {STATUS_LABELS[status] || status}
+                        </span>
+                        <a
+                          className="coord-patient-phone"
+                          href={phone.tel ? `tel:${phone.tel}` : undefined}
+                        >
+                          {phone.display}
+                        </a>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
 
           <div className="card coordinator-block">

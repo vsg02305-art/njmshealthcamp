@@ -2675,6 +2675,109 @@ textarea {
   gap: 12px;
 }
 
+.coord-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.coord-search-row input[type="search"] {
+  flex: 1 1 280px;
+  min-width: 0;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fffdf9;
+  color: var(--maroon-900);
+  font: inherit;
+}
+
+.coord-search-row input[type="search"]:focus {
+  outline: 2px solid rgba(224, 169, 59, 0.4);
+  outline-offset: 1px;
+  border-color: var(--gold-bright);
+}
+
+.coord-patient-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coord-patient-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(122, 22, 38, 0.14);
+  border-radius: var(--radius-sm);
+  background: #fffdf9;
+}
+
+.coord-patient-token {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: var(--gold-soft);
+  color: var(--maroon-900);
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.coord-patient-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.coord-patient-name {
+  color: var(--maroon-900);
+  font-size: 0.98rem;
+  overflow-wrap: anywhere;
+}
+
+.coord-patient-meta {
+  color: var(--muted);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.coord-patient-contact {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.coord-patient-phone {
+  color: var(--maroon-900);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.coord-patient-phone:hover,
+.coord-patient-phone:focus-visible {
+  text-decoration: underline;
+}
+
+.coord-patient-empty {
+  margin: 0;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+}
+
 @media (max-width: 820px) {
   .coordinator-total-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -2716,5 +2819,32 @@ textarea {
   .coord-slot-grid,
   .coord-spec-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .coord-search-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .coord-search-row .btn {
+    width: 100%;
+  }
+
+  .coord-patient-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .coord-patient-contact {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding-top: 9px;
+    border-top: 1px solid var(--line);
+  }
+
+  .coord-patient-phone {
+    white-space: normal;
   }
 }

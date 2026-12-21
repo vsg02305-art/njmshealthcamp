@@ -62,7 +62,7 @@ function sampleState() {
   };
 }
 
-test('coordinator dashboard payload returns aggregate counts without personal details', () => {
+test('coordinator dashboard payload returns aggregate counts and minimal patient contact list', () => {
   const state = sampleState();
   const data = buildCoordinatorDashboard(state);
 
@@ -84,23 +84,37 @@ test('coordinator dashboard payload returns aggregate counts without personal de
   const secondSpecialty = data.specialties.find((specialty) => specialty.id === SPECIALTIES[1].id);
   assert.equal(secondSpecialty.registered, 2);
 
+  assert.equal(Array.isArray(data.patients), true);
+  assert.equal(data.patients.length, 3);
+  assert.deepEqual(
+    data.patients.map((patient) => ({
+      token: patient.token,
+      name: patient.name,
+      phone: patient.phone,
+    })),
+    [
+      { token: 1, name: 'Private Person', phone: '9876543210' },
+      { token: 2, name: 'Another Person', phone: '9876543211' },
+      { token: 3, name: 'Third Person', phone: '9876543212' },
+    ],
+  );
+  assert.deepEqual(Object.keys(data.patients[0]).sort(), [
+    'createdAt',
+    'id',
+    'name',
+    'phone',
+    'slotLabel',
+    'specialtyLabel',
+    'status',
+    'token',
+  ]);
   const serialized = JSON.stringify(data);
-  for (const privateValue of [
-    'Private Person',
-    'Another Person',
-    'Third Person',
-    '9876543210',
-    '9876543211',
-    '9876543212',
-    'Private Street',
-    'private symptom note',
-  ]) {
-    assert.equal(serialized.includes(privateValue), false, `payload must not include ${privateValue}`);
+  for (const excluded of ['Private Street', 'private symptom note', 'phoneLocal']) {
+    assert.equal(serialized.includes(excluded), false, `payload must not include ${excluded}`);
   }
-  assert.equal(Object.prototype.hasOwnProperty.call(data, 'patients'), false);
 });
 
-test('GET /api/public/coordinator returns live aggregate-only JSON without auth', async (t) => {
+test('GET /api/public/coordinator returns live dashboard with patient contact list without auth', async (t) => {
   const app = createApp();
   const server = await new Promise((resolve, reject) => {
     const listener = app.listen(0, '0.0.0.0', () => resolve(listener));
@@ -120,7 +134,7 @@ test('GET /api/public/coordinator returns live aggregate-only JSON without auth'
   assert.equal(payload.slots.length, SLOTS.length);
   assert.equal(Array.isArray(payload.specialties), true);
   assert.equal(payload.event.title, 'NJMS Arogya Health Camp 2026');
-  assert.equal(Object.prototype.hasOwnProperty.call(payload, 'patients'), false);
+  assert.equal(Array.isArray(payload.patients), true);
   const aggregateText = JSON.stringify({
     summary: payload.summary,
     slots: payload.slots,
@@ -128,5 +142,11 @@ test('GET /api/public/coordinator returns live aggregate-only JSON without auth'
   });
   for (const forbidden of ['"phone"', '"phoneLocal"', '"address"', '"symptoms"', '"name"']) {
     assert.equal(aggregateText.includes(forbidden), false, `aggregate payload must not include ${forbidden}`);
+  }
+  for (const patient of payload.patients) {
+    assert.equal(typeof patient.name, 'string');
+    assert.equal(typeof patient.phone, 'string');
+    assert.equal(Object.prototype.hasOwnProperty.call(patient, 'address'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(patient, 'symptoms'), false);
   }
 });

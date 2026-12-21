@@ -158,7 +158,8 @@ function twilioSignatureValid(req) {
 export function createApp() {
   const app = express();
 
-  // Public aggregate-only live dashboard feed for coordinators. Never exposes patient details.
+  // Public live coordinator dashboard feed with aggregate counts and patient contact list.
+  // Address and symptom details are deliberately excluded.
   app.get('/api/public/coordinator', (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.json(buildCoordinatorDashboard(getState()));
