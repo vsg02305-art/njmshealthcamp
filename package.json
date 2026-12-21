@@ -1,9 +1,9 @@
 {
-  "name": "njms-ent-camp",
+  "name": "njms-health-camp",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "NJMS Arogya ENT Health Camp 2026 — registration, live queue and staff console",
+  "description": "NJMS Arogya Health Camp 2026 — registration, live queue and staff console",
   "engines": {
     "node": ">=20"
   },

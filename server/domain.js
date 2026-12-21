@@ -95,10 +95,10 @@ export function normalizeSlotId(value) {
   const raw = String(value).trim();
   if (!raw) return null;
   const compact = raw.toUpperCase().replace(/\s+/g, '');
-  if (/^[1-4]$/.test(compact)) return `S${compact}`;
-  if (/^S[1-4]$/.test(compact)) return compact;
-  if (/^SLOT[1-4]$/.test(compact)) return `S${compact.slice(-1)}`;
-  if (/^TIMESLOT[1-4]$/.test(compact)) return `S${compact.slice(-1)}`;
+  if (/^[1-5]$/.test(compact)) return `S${compact}`;
+  if (/^S[1-5]$/.test(compact)) return compact;
+  if (/^SLOT[1-5]$/.test(compact)) return `S${compact.slice(-1)}`;
+  if (/^TIMESLOT[1-5]$/.test(compact)) return `S${compact.slice(-1)}`;
   const byLabel = SLOTS.find((s) => s.label.replace(/\s+/g, '').toUpperCase() === compact);
   if (byLabel) return byLabel.id;
   const byStart = SLOTS.find((s) => s.start.replace(/\s+/g, '').toUpperCase() === compact);
@@ -380,9 +380,12 @@ export function findExistingByPhone(state, phone) {
 }
 
 export function createPatientRecord(state, data, source) {
-  const maxToken = state.patients.reduce((max, p) => Math.max(max, Number(p.token) || 0), 0);
-  const token = Math.max(Number(state.tokenSeq) || 0, maxToken) + 1;
-  state.tokenSeq = token;
+  const usedTokens = new Set(
+    state.patients.map((p) => Number(p.token)).filter((value) => Number.isInteger(value) && value > 0),
+  );
+  let token = 1;
+  while (usedTokens.has(token)) token += 1;
+  state.tokenSeq = Math.max(token, ...usedTokens);
   const patient = {
     id: crypto.randomUUID(),
     token,
@@ -660,6 +663,7 @@ export function deletePatient(state, patientId) {
   const index = state.patients.findIndex((p) => p.id === patientId);
   if (index === -1) return fail(404, 'not_found', 'Patient record not found.');
   const [patient] = state.patients.splice(index, 1);
+  state.outbox = (state.outbox || []).filter((record) => record.patientId !== patient.id);
   save();
   return { ok: true, patient, publicStatus: buildPublicStatus(state) };
 }
@@ -674,22 +678,6 @@ export function waitingPatientFor(state, specialtyId, afterToken) {
 
 export function loadCampState() {
   return getState();
-}
-
-/**
- * Removes a patient record by id. Works for staff deletion and for the
- * self-service cancellation from the registration window.
- */
-export function deletePatient(state, id) {
-  const index = state.patients.findIndex((p) => p.id === id);
-  if (index === -1) return { ok: false, status: 404, code: 'not_found', error: 'Patient record not found.' };
-  const [removed] = state.patients.splice(index, 1);
-  state.outbox = (state.outbox || []).filter((r) => r.patientId !== removed.id);
-  if (removed.status === 'in-progress') {
-    // Nothing else to update: the patient simply leaves the queue.
-  }
-  save();
-  return { ok: true, patient: removed };
 }
 
 /**

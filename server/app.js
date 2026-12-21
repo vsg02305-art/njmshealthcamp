@@ -385,13 +385,11 @@ export function createApp() {
 
   app.delete('/api/staff/patients/:id', requireStaff, (req, res) => {
     const state = getState();
-    const index = state.patients.findIndex((p) => p.id === req.params.id);
-    if (index === -1) return res.status(404).json({ error: 'Patient record not found.' });
-    const [removed] = state.patients.splice(index, 1);
-    save();
+    const result = deletePatient(state, req.params.id);
+    if (!result.ok) return res.status(result.status).json({ error: result.error, code: result.code });
     return res.json({
-      deleted: removed,
-      publicStatus: buildPublicStatus(state),
+      deleted: result.patient,
+      publicStatus: result.publicStatus,
       overview: staffOverview(state),
     });
   });
@@ -406,14 +404,14 @@ export function createApp() {
     if (format === 'pdf') {
       const buffer = buildRosterPdf(state, options);
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="njms-ent-camp-patients${suffix}-${stamp}.pdf"`);
+      res.setHeader('Content-Disposition', `attachment; filename="njms-health-camp-patients${suffix}-${stamp}.pdf"`);
       res.setHeader('X-Exported-Rows', String(rosterRows(state, options).length));
       return res.send(buffer);
     }
     if (format === 'xlsx' || format === 'excel') {
       const buffer = buildRosterXlsx(state, options);
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.setHeader('Content-Disposition', `attachment; filename="njms-ent-camp-patients${suffix}-${stamp}.xlsx"`);
+      res.setHeader('Content-Disposition', `attachment; filename="njms-health-camp-patients${suffix}-${stamp}.xlsx"`);
       res.setHeader('X-Exported-Rows', String(rosterRows(state, options).length));
       return res.send(buffer);
     }
@@ -445,7 +443,7 @@ export function createApp() {
 
   app.get('/api/staff/csv-template', requireStaff, (req, res) => {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="njms-ent-camp-offline-registration-template.csv"');
+    res.setHeader('Content-Disposition', 'attachment; filename="njms-health-camp-offline-registration-template.csv"');
     res.send(buildTemplateCsv());
   });
 

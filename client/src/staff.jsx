@@ -140,7 +140,7 @@ function StaffLogin({ onLogin }) {
         </div>
         <h1>Staff Dashboard</h1>
         <p className="muted">
-          NJMS Arogya ENT Health Camp 2026 — camp control, live queue, walk-in registration, offline upload and
+          NJMS Arogya Health Camp 2026 — camp control, live queue, walk-in registration, offline upload and
           notification outbox.
         </p>
         <form onSubmit={handleSubmit} noValidate>
@@ -715,7 +715,7 @@ function QueueConsole({ data, perform, busy }) {
       const specialtyQuery = filter !== 'all' ? `&specialty=${encodeURIComponent(filter)}` : '';
       const filename = await downloadStaffFile(
         `/api/staff/export?format=${format}${specialtyQuery}`,
-        `njms-ent-camp-patients.${format}`,
+        `njms-health-camp-patients.${format}`,
       );
       setNotice({
         type: 'success',
@@ -1387,7 +1387,7 @@ function OfflineUpload({ data, perform, busy }) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'njms-ent-camp-offline-registration-template.csv';
+      a.download = 'njms-health-camp-offline-registration-template.csv';
       document.body.appendChild(a);
       a.click();
       a.remove();

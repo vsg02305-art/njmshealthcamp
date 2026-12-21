@@ -1,8 +1,8 @@
 export const EVENT = {
-  appName: 'NJMS Arogya ENT Health Camp 2026',
-  title: 'NJMS Arogya ENT Health Camp 2026',
+  appName: 'NJMS Arogya Health Camp 2026',
+  title: 'NJMS Arogya Health Camp 2026',
   programme: 'Arogya Seva Abhiyan',
-  campLabel: 'Arogya ENT Health Camp 2026',
+  campLabel: 'Arogya Health Camp 2026',
   memorial: 'Held in pious memory of Late Smt. Sushiladevi Gopaladasji Daga',
   memorialName: 'Late Smt. Sushiladevi Gopaladasji Daga',
   memorialPhoto: '/memorial.jpg',
@@ -33,7 +33,8 @@ export const SLOTS = [
   { id: 'S1', index: 1, label: '9:00 AM – 10:00 AM', start: '9:00 AM', end: '10:00 AM', capacity: SLOT_CAPACITY },
   { id: 'S2', index: 2, label: '10:00 AM – 11:00 AM', start: '10:00 AM', end: '11:00 AM', capacity: SLOT_CAPACITY },
   { id: 'S3', index: 3, label: '11:00 AM – 12:00 PM', start: '11:00 AM', end: '12:00 PM', capacity: SLOT_CAPACITY },
-  { id: 'S4', index: 4, label: '1:00 PM – 2:00 PM', start: '1:00 PM', end: '2:00 PM', capacity: SLOT_CAPACITY },
+  { id: 'S4', index: 4, label: '12:00 PM – 1:00 PM', start: '12:00 PM', end: '1:00 PM', capacity: SLOT_CAPACITY },
+  { id: 'S5', index: 5, label: '1:00 PM – 2:00 PM', start: '1:00 PM', end: '2:00 PM', capacity: SLOT_CAPACITY },
 ];
 
 export const SPECIALTIES = [
