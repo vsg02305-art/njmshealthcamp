@@ -3,55 +3,12 @@
   "publicView": "registration",
   "registrationOpen": true,
   "slotCapacities": {},
-  "tokenSeq": 1,
-  "patients": [
-    {
-      "id": "2f354085-a2ce-4fe5-873c-868bca3fa60c",
-      "token": 1,
-      "name": "Mobile Multi Patient",
-      "age": 31,
-      "gender": "Male",
-      "phone": "+919876500031",
-      "phoneLocal": "9876500031",
-      "address": "14 Mobile Test Road Nagpur",
-      "specialty": "ent",
-      "specialties": [
-        "ent",
-        "skin"
-      ],
-      "slotId": "S1",
-      "symptoms": "Ear and skin concern",
-      "source": "online",
-      "status": "waiting",
-      "createdAt": "2026-12-20T08:07:56.633Z",
-      "calledAt": null,
-      "completedAt": null,
-      "absentAt": null
-    }
-  ],
-  "outbox": [
-    {
-      "id": "e8c957b6-c15d-47e4-9f3f-da0f6f636a2c",
-      "patientId": "2f354085-a2ce-4fe5-873c-868bca3fa60c",
-      "token": 1,
-      "patientName": "Mobile Multi Patient",
-      "to": "+919876500031",
-      "channel": "whatsapp",
-      "provider": "wa_link",
-      "category": "registration_confirmation",
-      "categoryLabel": "Registration Confirmation",
-      "body": "Namaste Mobile! Your registration for NJMS Arogya Health Camp 2026 is confirmed. Token #1, timeslot 9:00 AM – 10:00 AM, ENT, Skin/Hair/Cosmetology (Dr. Madanji Kapre, Dr. Gokulji Mandhane). 27 December 2026, 9:00 AM to 2:00 PM, Shri Badi Marwadi Maheshwari Bhavan, Hiwri Nagar, Nagpur. Please carry this token number.",
-      "link": "https://wa.me/919876500031?text=Namaste%20Mobile!%20Your%20registration%20for%20NJMS%20Arogya%20Health%20Camp%202026%20is%20confirmed.%20Token%20%231%2C%20timeslot%209%3A00%20AM%20%E2%80%93%2010%3A00%20AM%2C%20ENT%2C%20Skin%2FHair%2FCosmetology%20(Dr.%20Madanji%20Kapre%2C%20Dr.%20Gokulji%20Mandhane).%2027%20December%202026%2C%209%3A00%20AM%20to%202%3A00%20PM%2C%20Shri%20Badi%20Marwadi%20Maheshwari%20Bhavan%2C%20Hiwri%20Nagar%2C%20Nagpur.%20Please%20carry%20this%20token%20number.",
-      "status": "manual",
-      "error": null,
-      "providerSid": null,
-      "createdAt": "2026-12-20T08:07:56.634Z",
-      "attempts": 0
-    }
-  ],
+  "tokenSeq": 0,
+  "patients": [],
+  "outbox": [],
   "whatsapp": {
     "number": "",
     "autoSend": true
   },
-  "updatedAt": "2026-12-20T08:07:56.634Z"
+  "updatedAt": "2026-12-21T07:10:00.000Z"
 }

@@ -197,6 +197,23 @@ function loadLocalState() {
   return { state: defaults(), source: 'defaults' };
 }
 
+const LEGACY_SAMPLE_PATIENT_ID = '2f354085-a2ce-4fe5-873c-868bca3fa60c';
+
+// One-time cleanup for the built-in sample patient approved for removal from the live queue.
+// Never runs again once applied, so future registrations cannot be touched by deployment.
+function applyLegacySampleReset(snapshot) {
+  if (snapshot.legacySeedResetApplied) return false;
+  const onlyLegacySample =
+    snapshot.patients.length === 1 && snapshot.patients[0]?.id === LEGACY_SAMPLE_PATIENT_ID;
+  if (!onlyLegacySample) return false;
+  snapshot.patients = [];
+  snapshot.outbox = [];
+  snapshot.tokenSeq = 0;
+  snapshot.legacySeedResetApplied = true;
+  snapshot.updatedAt = new Date().toISOString();
+  return true;
+}
+
 export async function initializeStore(options = {}) {
   state = null;
   backend = null;
@@ -218,6 +235,7 @@ export async function initializeStore(options = {}) {
         'Durable storage is not configured. Verify the Supabase database connection before running the production server.',
       );
     }
+    if (applyLegacySampleReset(nextState)) writeLocalState(nextState);
     state = nextState;
     initInfo = { mode: 'local', source, restoredFromBackup: source === 'local-backup' };
     return initInfo;
@@ -230,6 +248,9 @@ export async function initializeStore(options = {}) {
   if (remote && remote.state) {
     nextState = normalizeState(remote.state);
     source = remote.source || 'database';
+    if (applyLegacySampleReset(nextState)) {
+      await targetBackend.save(nextState, { forceBackup: true, reason: 'authorized-legacy-sample-reset' });
+    }
     writeLocalState(nextState);
   } else {
     await targetBackend.save(nextState, { forceBackup: true, reason: 'initial-migration' });

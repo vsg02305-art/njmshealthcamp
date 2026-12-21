@@ -215,3 +215,46 @@ test('registration returns an error instead of success when durable storage fail
   assert.equal(response.status, 503);
   assert.equal(body.code, 'storage_unavailable');
 });
+
+test('authorized cleanup removes only the legacy sample patient once and persists the empty queue', async () => {
+  const remote = new FakeRemote();
+  remote.main = {
+    version: 1,
+    publicView: 'registration',
+    registrationOpen: true,
+    slotCapacities: {},
+    tokenSeq: 1,
+    patients: [
+      {
+        id: '2f354085-a2ce-4fe5-873c-868bca3fa60c',
+        token: 1,
+        name: 'Mobile Multi Patient',
+        phone: '+919876500031',
+        status: 'waiting',
+      },
+    ],
+    outbox: [{ id: 'legacy-outbox', patientId: '2f354085-a2ce-4fe5-873c-868bca3fa60c' }],
+    updatedAt: '2026-12-20T08:07:56.634Z',
+  };
+  freshDir();
+  resetStoreForTests();
+  const info = await initializeStore({ backend: remote });
+  assert.equal(info.source, 'database');
+  assert.equal(getState().patients.length, 0);
+  assert.equal(getState().outbox.length, 0);
+  assert.equal(getState().tokenSeq, 0);
+  assert.equal(getState().legacySeedResetApplied, true);
+  assert.equal(remote.main.patients.length, 0, 'cleaned queue should be saved durably');
+  assert.equal(remote.main.legacySeedResetApplied, true);
+
+  const registered = registerPatient(getState(), PATIENT);
+  assert.equal(registered.ok, true);
+  await flushPersistence();
+
+  // A later deployment must keep genuine registrations untouched.
+  freshDir();
+  resetStoreForTests();
+  await initializeStore({ backend: remote });
+  assert.equal(getState().patients.length, 2 === 2 ? 1 : 0);
+  assert.equal(getState().patients[0].phone, PATIENT.storedPhone);
+});
