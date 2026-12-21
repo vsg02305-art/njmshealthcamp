@@ -1,0 +1,126 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from '../server/app.js';
+import { buildCoordinatorDashboard } from '../server/domain.js';
+import { SLOTS, SPECIALTIES } from '../server/constants.js';
+
+function sampleState() {
+  const firstSlot = SLOTS[0];
+  const secondSlot = SLOTS[1];
+  const firstSpecialty = SPECIALTIES[0];
+  const secondSpecialty = SPECIALTIES[1];
+  return {
+    publicView: 'queue',
+    registrationOpen: true,
+    updatedAt: '2026-12-21T08:00:00.000Z',
+    slotCapacities: {},
+    patients: [
+      {
+        id: 'p1',
+        token: 1,
+        name: 'Private Person',
+        phone: '9876543210',
+        phoneLocal: '9876543210',
+        address: 'Private Street',
+        age: 42,
+        gender: 'Male',
+        slotId: firstSlot.id,
+        specialty: firstSpecialty.id,
+        specialties: [firstSpecialty.id],
+        status: 'waiting',
+        source: 'online',
+        symptoms: 'private symptom note',
+        createdAt: '2026-12-21T07:55:00.000Z',
+      },
+      {
+        id: 'p2',
+        token: 2,
+        name: 'Another Person',
+        phone: '9876543211',
+        phoneLocal: '9876543211',
+        slotId: firstSlot.id,
+        specialty: firstSpecialty.id,
+        specialties: [firstSpecialty.id, secondSpecialty.id],
+        status: 'in-progress',
+        source: 'walkin',
+        createdAt: '2026-12-21T07:56:00.000Z',
+      },
+      {
+        id: 'p3',
+        token: 3,
+        name: 'Third Person',
+        phone: '9876543212',
+        phoneLocal: '9876543212',
+        slotId: secondSlot.id,
+        specialty: secondSpecialty.id,
+        specialties: [secondSpecialty.id],
+        status: 'completed',
+        source: 'public',
+        createdAt: '2026-12-21T07:57:00.000Z',
+      },
+    ],
+  };
+}
+
+test('coordinator dashboard payload returns aggregate counts without personal details', () => {
+  const state = sampleState();
+  const data = buildCoordinatorDashboard(state);
+
+  assert.equal(data.summary.total, 3);
+  assert.equal(data.summary.waiting, 1);
+  assert.equal(data.summary.inProgress, 1);
+  assert.equal(data.summary.completed, 1);
+  assert.equal(data.summary.absent, 0);
+  assert.equal(data.summary.occupied, 3);
+  assert.equal(data.summary.remainingSeats, data.summary.totalCapacity - 3);
+  assert.equal(data.summary.sourceCounts.online, 2);
+  assert.equal(data.summary.sourceCounts.walkin, 1);
+  assert.equal(data.summary.lastRegisteredAt, '2026-12-21T07:57:00.000Z');
+
+  const firstSlot = data.slots.find((slot) => slot.id === SLOTS[0].id);
+  assert.equal(firstSlot.taken, 2);
+  assert.equal(firstSlot.remaining, SLOTS[0].capacity - 2);
+
+  const secondSpecialty = data.specialties.find((specialty) => specialty.id === SPECIALTIES[1].id);
+  assert.equal(secondSpecialty.registered, 2);
+
+  const serialized = JSON.stringify(data);
+  for (const privateValue of [
+    'Private Person',
+    'Another Person',
+    'Third Person',
+    '9876543210',
+    '9876543211',
+    '9876543212',
+    'Private Street',
+    'private symptom note',
+  ]) {
+    assert.equal(serialized.includes(privateValue), false, `payload must not include ${privateValue}`);
+  }
+  assert.equal(Object.prototype.hasOwnProperty.call(data, 'patients'), false);
+});
+
+test('GET /api/public/coordinator returns live aggregate-only JSON without auth', async (t) => {
+  const app = createApp();
+  const server = await new Promise((resolve, reject) => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+    listener.on('error', reject);
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const { port } = server.address();
+
+  const response = await fetch(`http://127.0.0.1:${port}/api/public/coordinator`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+
+  const payload = await response.json();
+  assert.equal(typeof payload.summary.total, 'number');
+  assert.equal(typeof payload.summary.totalCapacity, 'number');
+  assert.equal(Array.isArray(payload.slots), true);
+  assert.equal(payload.slots.length, SLOTS.length);
+  assert.equal(Array.isArray(payload.specialties), true);
+  assert.equal(payload.event.title, 'NJMS Arogya Health Camp 2026');
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, 'patients'), false);
+  assert.equal(JSON.stringify(payload).includes('name'), false);
+  assert.equal(JSON.stringify(payload).includes('phone'), false);
+});

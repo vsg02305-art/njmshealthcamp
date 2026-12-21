@@ -14,6 +14,7 @@ import {
 } from './constants.js';
 import { flushPersistence, getState, listBackups, listRegistrations, save } from './store.js';
 import {
+  buildCoordinatorDashboard,
   buildPublicStatus,
   callNextForSpecialty,
   cancelRegistrationByPhoneToken,
@@ -156,6 +157,13 @@ function twilioSignatureValid(req) {
 
 export function createApp() {
   const app = express();
+
+  // Public aggregate-only live dashboard feed for coordinators. Never exposes patient details.
+  app.get('/api/public/coordinator', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(buildCoordinatorDashboard(getState()));
+  });
+
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 

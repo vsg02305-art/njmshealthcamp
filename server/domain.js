@@ -513,6 +513,83 @@ function lowestToken(list) {
   return [...list].sort((a, b) => a.token - b.token)[0] || null;
 }
 
+/**
+ * Aggregate-only payload for the coordinator live dashboard.
+ * Deliberately excludes patient names, phone numbers, addresses and symptoms.
+ */
+export function buildCoordinatorDashboard(state) {
+  const status = buildPublicStatus(state);
+  const { slots, allSlotsFull } = slotAvailability(state);
+  const patients = Array.isArray(state.patients) ? state.patients : [];
+  const capacity = totalCapacity(state);
+  const occupied = slots.reduce((sum, slot) => sum + Number(slot.taken || 0), 0);
+
+  const sourceCounts = { online: 0, walkin: 0, offline: 0, other: 0 };
+  for (const patient of patients) {
+    const source = String(patient.source || 'online').toLowerCase();
+    if (source === 'online' || source === 'public') sourceCounts.online += 1;
+    else if (source === 'walkin' || source === 'walk-in' || source === 'staff') sourceCounts.walkin += 1;
+    else if (source === 'offline') sourceCounts.offline += 1;
+    else sourceCounts.other += 1;
+  }
+
+  const lastRegisteredAt = patients.reduce((latest, patient) => {
+    if (!patient.createdAt) return latest;
+    return !latest || patient.createdAt > latest ? patient.createdAt : latest;
+  }, null);
+
+  return {
+    event: {
+      title: EVENT.title,
+      programme: EVENT.programme,
+      organiser: EVENT.organiser,
+      date: EVENT.date,
+      time: EVENT.time,
+      venue: EVENT.venue,
+    },
+    state: {
+      publicView: state.publicView,
+      registrationOpen: Boolean(state.registrationOpen),
+      updatedAt: state.updatedAt || null,
+    },
+    summary: {
+      total: status.total,
+      waiting: status.waiting,
+      inProgress: status.inProgress,
+      completed: status.completed,
+      absent: status.absent,
+      progressPercent: status.progressPercent,
+      totalCapacity: capacity,
+      occupied,
+      remainingSeats: Math.max(0, capacity - occupied),
+      seatsFilledPercent: capacity ? Math.min(100, Math.round((occupied / capacity) * 100)) : 0,
+      allSlotsFull,
+      slotsFullCount: slots.filter((slot) => slot.full).length,
+      sourceCounts,
+      lastRegisteredAt,
+    },
+    slots: slots.map((slot) => ({
+      id: slot.id,
+      index: slot.index,
+      label: slot.label,
+      taken: slot.taken,
+      capacity: slot.capacity,
+      remaining: slot.remaining,
+      full: slot.full,
+    })),
+    specialties: status.specialties.map((specialty) => ({
+      id: specialty.id,
+      short: specialty.short,
+      formLabel: specialty.formLabel,
+      registered: specialty.registered,
+      waiting: specialty.waiting,
+      inProgress: specialty.inProgress,
+      completed: specialty.completed,
+    })),
+    generatedAt: status.generatedAt,
+  };
+}
+
 export function buildPublicStatus(state) {
   const patients = state.patients;
   const total = patients.length;
