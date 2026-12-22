@@ -1056,7 +1056,6 @@ function WalkInForm({ data, perform, busy }) {
   const [allowOverflow, setAllowOverflow] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [error, setError] = useState('');
-  const [duplicate, setDuplicate] = useState(null);
   const [last, setLast] = useState(null);
 
   function bind(key) {
@@ -1080,7 +1079,6 @@ function WalkInForm({ data, perform, busy }) {
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
-    setDuplicate(null);
 
     const clientErrors = {};
     const name = form.name.trim().replace(/\s+/g, ' ');
@@ -1127,8 +1125,7 @@ function WalkInForm({ data, perform, busy }) {
       const err = res.error || {};
       const d = err.data || {};
       if (d.errorsByField && Object.keys(d.errorsByField).length > 0) setFieldErrors(d.errorsByField);
-      if (d.code === 'duplicate' && d.existing) setDuplicate(d.existing);
-      else setError(err.message || 'Walk-in registration failed.');
+      setError(err.message || 'Walk-in registration failed.');
       return;
     }
 
@@ -1176,22 +1173,9 @@ function WalkInForm({ data, perform, busy }) {
           Register a patient at the registration desk. An instant token is generated and the patient enters the active
           queue for the selected timeslot.
         </p>
-        {error && !duplicate && (
+        {error && (
           <div className="alert alert-error" role="alert">
             {error}
-          </div>
-        )}
-        {duplicate && (
-          <div className="alert alert-warn" role="alert">
-            <strong>This phone number is already registered.</strong>
-            <ul>
-              <li>
-                Token #{duplicate.token} · {duplicate.maskedName}
-              </li>
-              <li>Timeslot: {duplicate.slotLabel}</li>
-              <li>Specialties: {duplicate.specialtyLabel}</li>
-            </ul>
-            Do not issue a second token — update the existing patient&apos;s queue status instead.
           </div>
         )}
 

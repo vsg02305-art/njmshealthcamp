@@ -365,7 +365,6 @@ export function RegistrationPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
-  const [duplicate, setDuplicate] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [specialtyOpen, setSpecialtyOpen] = useState(false);
   const specialtyBoxRef = useRef(null);
@@ -426,7 +425,6 @@ export function RegistrationPage() {
     e.preventDefault();
     if (submitting) return;
     setFormError('');
-    setDuplicate(null);
 
     const clientErrors = {};
     if (!selectedSlot) clientErrors.slotId = `Select one of the ${slots.length} available timeslots.`;
@@ -477,11 +475,7 @@ export function RegistrationPage() {
     } catch (err) {
       const data = err.data || {};
       if (data.errorsByField && Object.keys(data.errorsByField).length > 0) setFieldErrors(data.errorsByField);
-      if (data.code === 'duplicate' && data.existing) {
-        setDuplicate(data.existing);
-      } else {
-        setFormError(err.message || 'Registration failed. Please try again.');
-      }
+      setFormError(err.message || 'Registration failed. Please try again.');
       refresh();
     } finally {
       setSubmitting(false);
@@ -568,22 +562,9 @@ export function RegistrationPage() {
 
             <div className="card">
               <h3>2. Patient Details</h3>
-              {formError && !duplicate && (
+              {formError && (
                 <div className="alert alert-error" role="alert">
                   {formError}
-                </div>
-              )}
-              {duplicate && (
-                <div className="alert alert-warn" role="alert">
-                  <strong>This phone number is already registered.</strong>
-                  <ul>
-                    <li>
-                      Token #{duplicate.token} · {duplicate.maskedName}
-                    </li>
-                    <li>Timeslot: {duplicate.slotLabel}</li>
-                    <li>Specialties: {duplicate.specialtyLabel}</li>
-                  </ul>
-                  Please keep your existing token. Contact the registration desk for any change.
                 </div>
               )}
               <div className="form-grid">

@@ -432,16 +432,6 @@ export function registerPatient(state, payload, { source = 'online', allowOverfl
   }
   const data = validation.value;
 
-  const existing = findExistingByPhone(state, data.phone.local);
-  if (existing) {
-    return fail(
-      409,
-      'duplicate',
-      `This phone number is already registered. Token #${existing.token} · ${slotLabel(existing.slotId)} · ${patientSpecialtiesLabel(existing)}`,
-      { existing: summarizeRegistration(existing) },
-    );
-  }
-
   const slot = slotById(data.slotId);
   const taken = slotOccupied(state, data.slotId);
   const capacity = slotCapacity(state, data.slotId);

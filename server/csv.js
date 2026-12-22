@@ -2,7 +2,6 @@ import { SLOTS } from './constants.js';
 import { save } from './store.js';
 import {
   createPatientRecord,
-  normalizePhone,
   slotAvailability,
   slotCapacity,
   slotOccupied,
@@ -83,7 +82,7 @@ export function parseCsv(text) {
 
 /**
  * Imports offline registrations. Valid rows are added to the camp roster with
- * sequential tokens; invalid, duplicate and over-capacity rows are reported.
+ * sequential tokens; invalid and over-capacity rows are reported.
  */
 export function importCsv(state, csvText) {
   const rows = parseCsv(csvText);
@@ -104,7 +103,6 @@ export function importCsv(state, csvText) {
     return { ok: false, error: 'The file has a header row but no patient rows.' };
   }
 
-  const seenPhones = new Map(state.patients.map((p) => [p.phoneLocal, p]));
   const occupied = Object.fromEntries(SLOTS.map((slot) => [slot.id, slotOccupied(state, slot.id)]));
   const capacities = Object.fromEntries(SLOTS.map((slot) => [slot.id, slotCapacity(state, slot.id)]));
   const errors = [];
@@ -120,16 +118,6 @@ export function importCsv(state, csvText) {
 
     const validation = validatePatientInput(raw);
     const rowErrors = validation.errors.map((e) => e.message);
-    const normalizedPhone = normalizePhone(raw.phone);
-
-    if (normalizedPhone && seenPhones.has(normalizedPhone.local)) {
-      const existing = seenPhones.get(normalizedPhone.local);
-      rowErrors.push(
-        existing && existing.token
-          ? `Phone number already registered on the roster (token #${existing.token}).`
-          : 'Phone number appears more than once in the uploaded file.',
-      );
-    }
 
     if (validation.value) {
       const slot = SLOTS.find((s) => s.id === validation.value.slotId);
@@ -151,7 +139,6 @@ export function importCsv(state, csvText) {
 
     const patient = createPatientRecord(state, validation.value, 'offline');
     occupied[patient.slotId] += 1;
-    seenPhones.set(patient.phoneLocal, patient);
     importedPatients.push(patient);
     imported += 1;
   });
