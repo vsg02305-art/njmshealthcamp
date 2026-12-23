@@ -7,10 +7,32 @@ import { patientSpecialtiesLabel, patientSpecialtiesDoctor } from './domain.js';
 const AISENSY_ENDPOINT = 'https://backend.aisensy.com/campaign/t1/api/v2';
 
 const AISENSY_DEFAULT_TEMPLATE_PARAMS = {
-  registration_confirmation: '{firstName},{token},{event},{slot},{specialty},{date},{venue}',
+  registration_confirmation: '{name},{token},{date},{slot}',
   turn_approaching: '{firstName},{token},{specialty}',
   turn_called: '{firstName},{token},{specialty}',
 };
+
+const REGISTRATION_MESSAGE_TEMPLATE = `प्रिय {{1}},
+
+नागपुर जिला माहेश्वरी सभा आरोग्य हेल्थ कैंप के लिए पंजीकरण करने हेतु आपका धन्यवाद।
+
+आपके पंजीकरण का विवरण निम्नानुसार है:
+
+पंजीकरण क्रमांक: {{2}}
+दिनांक: {{3}}
+समय स्लॉट: {{4}}
+स्थान: https://share.google/M9wrJBntiDWykITBZ
+
+कैंप के सुचारू संचालन एवं प्रतीक्षा समय को कम करने के लिए आपसे अनुरोध है कि कृपया निर्धारित समय स्लॉट के अनुसार ही कैंप स्थल पर पहुंचें।
+
+यदि आपको अपने समय स्लॉट में किसी प्रकार का परिवर्तन करना हो, तो कृपया नीचे दिए गए नंबर पर संपर्क करें:
+
+वरुण गांधी – 9975768995
+
+आपके सहयोग के लिए धन्यवाद।
+
+सादर,
+नागपुर जिला माहेश्वरी सभा`;
 
 export const CATEGORY_LABELS = {
   registration_confirmation: 'Registration Confirmation',
@@ -246,10 +268,14 @@ export function buildMessage(patient, category) {
   const specialtyName = patientSpecialtiesLabel(patient);
   const doctor = patientSpecialtiesDoctor(patient) || 'camp doctor';
   const slotLabel = slot ? slot.label : '';
-  const first = String(patient.name || '').trim().split(/\s+/)[0] || 'Patient';
+  const fullName = String(patient.name || '').trim() || 'Patient';
+  const first = fullName.split(/\s+/)[0] || fullName;
 
   if (category === 'registration_confirmation') {
-    return `Namaste ${first}! Your registration for ${EVENT.title} is confirmed. Token #${patient.token}, timeslot ${slotLabel}, ${specialtyName} (${doctor}). ${EVENT.dateShort}, ${EVENT.time}, ${EVENT.venue}. Please carry this token number.`;
+    return REGISTRATION_MESSAGE_TEMPLATE.replace('{{1}}', () => fullName)
+      .replace('{{2}}', () => String(patient.token ?? ''))
+      .replace('{{3}}', () => EVENT.date || '')
+      .replace('{{4}}', () => slotLabel);
   }
   if (category === 'turn_called') {
     return `Token #${patient.token}: ${first}, your turn has been called. Please report to the ${specialtyName} desk (${doctor}) now. ${EVENT.appName}`;

@@ -143,11 +143,11 @@ test('multi-department registration appears in each selected specialty queue and
   assert.equal(nextEnt.patient.token, second.patient.token);
 
   const message = buildMessage(patient, 'registration_confirmation');
-  for (const id of ['ent', 'skin']) {
-    const specialty = SPECIALTIES.find((item) => item.id === id);
-    assert.match(message, new RegExp(specialty.formLabel.split(' / ')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  }
-  assert.match(message, /9:00 AM – 10:00 AM/);
+  assert.match(message, /^प्रिय Asha Patient,/);
+  assert.match(message, /पंजीकरण क्रमांक: 1/);
+  assert.match(message, /समय स्लॉट: 9:00 AM – 10:00 AM/);
+  assert.match(message, /स्थान: https:\/\/share\.google\/M9wrJBntiDWykITBZ/);
+  assert.match(message, /\n\n/);
 });
 
 test('deleting a patient reuses the lowest deleted token for the next registration', () => {

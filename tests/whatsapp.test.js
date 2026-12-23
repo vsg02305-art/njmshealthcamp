@@ -123,7 +123,14 @@ test('staff saves WhatsApp number and registration sends automatically through T
   assert.equal(twilioCalls.length, 1);
   assert.equal(twilioCalls[0].body.get('From'), 'whatsapp:+919876543210');
   assert.match(twilioCalls[0].body.get('To'), /^whatsapp:\+919876500001$/);
-  assert.match(twilioCalls[0].body.get('Body'), /Token #1/);
+  const body = twilioCalls[0].body.get('Body');
+  assert.match(body, /^प्रिय Test Patient,/);
+  assert.match(body, /नागपुर जिला माहेश्वरी सभा आरोग्य हेल्थ कैंप/);
+  assert.match(body, /पंजीकरण क्रमांक: 1/);
+  assert.match(body, /दिनांक: Sunday, 27 December 2026/);
+  assert.match(body, /समय स्लॉट: 9:00 AM – 10:00 AM/);
+  assert.match(body, /स्थान: https:\/\/share\.google\/M9wrJBntiDWykITBZ/);
+  assert.match(body, /वरुण गांधी – 9975768995/);
 
   const offRes = await fetch(`${base}/api/staff/whatsapp`, {
     method: 'PUT',

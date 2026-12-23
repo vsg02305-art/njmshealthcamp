@@ -38,7 +38,7 @@ Create an approved WhatsApp template/campaign in AiSensy whose variables match t
 
 Default parameter orders when no template parameter variables are set:
 
-- Registration confirmation: `{firstName},{token},{event},{slot},{specialty},{date},{venue}`
+- Registration confirmation: `{name},{token},{date},{slot}`
 - Turn approaching: `{firstName},{token},{specialty}`
 - Turn called: `{firstName},{token},{specialty}`
 
