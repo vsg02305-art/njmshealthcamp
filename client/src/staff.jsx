@@ -614,7 +614,7 @@ function ControlConsole({ data, perform, busy }) {
           <code>WHATSAPP_CLOUD_TOKEN</code>, <code>WHATSAPP_PHONE_NUMBER_ID</code>, and an approved template name such as{' '}
           <code>WHATSAPP_CLOUD_REGISTRATION_TEMPLATE_NAME</code>; for Twilio use <code>TWILIO_ACCOUNT_SID</code>,{' '}
           <code>TWILIO_AUTH_TOKEN</code>, and <code>TWILIO_WHATSAPP_FROM</code>. Set{' '}
-          <code>NOTIFICATION_TEST_RECIPIENT</code> to a different personal number for test messages. Until credentials are
+          <code>NOTIFICATION_TEST_RECIPIENT</code> to a different personal number for test messages, or save a test number from the Notification Outbox controls. Until credentials are
           added, registrations still succeed and staff can send the one-tap wa.me link from Notification Outbox.
         </p>
       </div>
@@ -1555,6 +1555,7 @@ function OutboxLog({ data }) {
   const [confirmBulk, setConfirmBulk] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
   const [testingSend, setTestingSend] = useState(false);
+  const [savingTestNumber, setSavingTestNumber] = useState(false);
   const [testNumber, setTestNumber] = useState('');
   const [batchQueue, setBatchQueue] = useState([]);
   const [batchIndex, setBatchIndex] = useState(0);
@@ -1565,6 +1566,7 @@ function OutboxLog({ data }) {
 
   const provider = (outboxData && outboxData.provider) || data.notificationProvider || null;
   const testRecipient = (outboxData && outboxData.testRecipient) || '+15559564183';
+  const testRecipientSaved = (outboxData && outboxData.testRecipientSaved) || '';
   const outbox = (outboxData && outboxData.outbox) || [];
   const rows = outbox.filter(
     (r) => (categoryFilter === 'all' || r.category === categoryFilter) && (statusFilter === 'all' || r.status === statusFilter),
@@ -1595,6 +1597,10 @@ function OutboxLog({ data }) {
       selectAllRef.current.indeterminate = selectedRows.length > 0 && !allSelectableSelected;
     }
   }, [selectedRows.length, allSelectableSelected]);
+
+  useEffect(() => {
+    setTestNumber(testRecipient);
+  }, [testRecipient]);
 
   function toggleSelection(id) {
     if (batchLocksControls) return;
@@ -1780,8 +1786,43 @@ function OutboxLog({ data }) {
     }
   }
 
+  async function updateTestRecipient(recipient, successPrefix) {
+    if (savingTestNumber || testingSend) return;
+    setSavingTestNumber(true);
+    setRetryError('');
+    setRetryNotice('');
+    try {
+      const res = await apiRequest('/api/staff/notifications/test-recipient', {
+        method: 'PUT',
+        staff: true,
+        body: { recipient },
+      });
+      const next = res.testRecipient || recipient;
+      setTestNumber(next);
+      setRetryNotice(`${successPrefix}: ${next}.`);
+      await refresh();
+    } catch (err) {
+      setRetryError(err.message || 'Unable to save the test number.');
+    } finally {
+      setSavingTestNumber(false);
+    }
+  }
+
+  async function saveTestNumber() {
+    const recipient = testNumber.trim();
+    if (!recipient) {
+      setRetryError('Enter a WhatsApp test number before saving.');
+      return;
+    }
+    await updateTestRecipient(recipient, 'Test number saved');
+  }
+
+  async function resetTestNumber() {
+    await updateTestRecipient('', 'Test number reset to default');
+  }
+
   async function sendTestMessage() {
-    if (testingSend) return;
+    if (testingSend || savingTestNumber) return;
     setTestingSend(true);
     setRetryError('');
     setRetryNotice('');
@@ -2010,7 +2051,7 @@ function OutboxLog({ data }) {
             >
               Free Batch All Pending ({pendingRows.length})
             </button>
-            <div className="field" style={{ marginBottom: 0, minWidth: 160 }}>
+            <div className="field" style={{ marginBottom: 0, minWidth: 180 }}>
               <label htmlFor="notification-test-number" className="small">
                 Test WhatsApp number
               </label>
@@ -2021,14 +2062,35 @@ function OutboxLog({ data }) {
                 className="input"
                 placeholder={testRecipient}
                 value={testNumber}
-                disabled={testingSend || batchLocksControls}
+                disabled={testingSend || savingTestNumber || batchLocksControls}
                 onChange={(event) => setTestNumber(event.target.value)}
               />
+              <span className="small muted">
+                {testRecipientSaved ? `Saved test number: ${testRecipientSaved}` : `Default test number: ${testRecipient}`}
+              </span>
             </div>
             <button
               type="button"
+              className="btn btn-outline btn-sm"
+              disabled={testingSend || savingTestNumber || batchLocksControls || !testNumber.trim()}
+              onClick={saveTestNumber}
+            >
+              {savingTestNumber ? 'Saving…' : 'Save Test Number'}
+            </button>
+            {testRecipientSaved ? (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={testingSend || savingTestNumber || batchLocksControls}
+                onClick={resetTestNumber}
+              >
+                Reset to Default
+              </button>
+            ) : null}
+            <button
+              type="button"
               className="btn btn-gold btn-sm"
-              disabled={testingSend || batchLocksControls}
+              disabled={testingSend || savingTestNumber || batchLocksControls}
               onClick={sendTestMessage}
             >
               {testingSend ? 'Sending test…' : `Send Test Message (${testNumber.trim() || testRecipient})`}

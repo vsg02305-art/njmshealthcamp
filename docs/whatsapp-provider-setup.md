@@ -44,7 +44,7 @@ intermediary.
 | `WHATSAPP_TEMPLATE_LANGUAGE` | No | Template language code such as `hi` or `en_US` (default `en_US`) |
 | `WHATSAPP_CLOUD_TURN_APPROACHING_TEMPLATE_NAME` | No | Optional approved template with 3 variables: first name, token, specialty |
 | `WHATSAPP_CLOUD_TURN_CALLED_TEMPLATE_NAME` | No | Optional approved template with 3 variables: first name, token, specialty |
-| `NOTIFICATION_TEST_RECIPIENT` | Recommended | A personal test number **different from the sender number**, e.g. `+919876543210` |
+| `NOTIFICATION_TEST_RECIPIENT` | Recommended | The fallback default test number, e.g. `+919876543210`. Staff can also save or reset a test number from **Staff → Notification Outbox** |
 
 Without a template name, Meta sends plain text. Plain text is delivered only if the recipient
 already has an open WhatsApp service window (for example, they messaged the business within
@@ -86,8 +86,7 @@ no paid API or credentials. See [free-whatsapp-batch.md](./free-whatsapp-batch.m
 1. Deploy the app.
 2. Open the staff console → **WhatsApp Notifications**. **Current provider** should show the
    selected provider (for Meta: **WhatsApp Cloud API (Meta)**) with no missing-variable warning.
-3. Set `NOTIFICATION_TEST_RECIPIENT` to a different personal phone number, then click
-   **Send Test Message**.
+3. In **Staff → Notification Outbox**, enter a personal WhatsApp number in **Test WhatsApp number** (different from the sender), click **Save Test Number**, then click **Send Test Message**. Use **Reset to Default** to return to `NOTIFICATION_TEST_RECIPIENT`, or type a different temporary number without saving.
 4. Register one test patient and confirm the outbox row shows provider `meta` or `twilio` and a
    provider message ID (`wamid...` for Meta, Twilio SID for Twilio).
 5. If a message is accepted by the provider but not received, open the provider’s own delivery

@@ -111,20 +111,89 @@ test('staff test send delivers the four-variable registration template to the co
   assert.equal(outbox.outbox[0].to, '+15559564183');
   assert.equal(outbox.outbox[0].status, 'sent');
 
-  const customRes = await fetch(`${base}/api/staff/notifications/test`, {
-    method: 'POST',
+  const unauthorizedSave = await fetch(`${base}/api/staff/notifications/test-recipient`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recipient: '9876500099' }),
+  });
+  assert.equal(unauthorizedSave.status, 401);
+
+  const invalidSave = await fetch(`${base}/api/staff/notifications/test-recipient`, {
+    method: 'PUT',
+    headers: auth,
+    body: JSON.stringify({ recipient: 'abc' }),
+  });
+  assert.equal(invalidSave.status, 400);
+
+  const saveTestRecipient = await fetch(`${base}/api/staff/notifications/test-recipient`, {
+    method: 'PUT',
     headers: auth,
     body: JSON.stringify({ recipient: '9876500099' }),
   });
-  assert.equal(customRes.status, 200);
-  const customPayload = await customRes.json();
-  assert.equal(customPayload.testRecipient, '+919876500099');
-  assert.equal(customPayload.notification.to, '+919876500099');
-  assert.equal(customPayload.notification.status, 'sent');
+  assert.equal(saveTestRecipient.status, 200);
+  const savedTestPayload = await saveTestRecipient.json();
+  assert.equal(savedTestPayload.testRecipient, '+919876500099');
+  assert.equal(savedTestPayload.testRecipientSaved, '+919876500099');
+
+  const waSaveAgain = await fetch(`${base}/api/staff/whatsapp`, {
+    method: 'PUT',
+    headers: auth,
+    body: JSON.stringify({ number: '9021998667', autoSend: true }),
+  });
+  assert.equal(waSaveAgain.status, 200);
+  const waSaveAgainPayload = await waSaveAgain.json();
+  assert.equal(waSaveAgainPayload.whatsapp.testRecipient, '+919876500099');
+
+  const savedOutbox = await fetch(`${base}/api/staff/outbox`, {
+    headers: { 'x-staff-token': token },
+  }).then((r) => r.json());
+  assert.equal(savedOutbox.testRecipient, '+919876500099');
+  assert.equal(savedOutbox.testRecipientSaved, '+919876500099');
+
+  const savedTestRes = await fetch(`${base}/api/staff/notifications/test`, {
+    method: 'POST',
+    headers: auth,
+    body: '{}',
+  });
+  assert.equal(savedTestRes.status, 200);
+  const savedTest = await savedTestRes.json();
+  assert.equal(savedTest.testRecipient, '+919876500099');
+  assert.equal(savedTest.notification.to, '+919876500099');
+  assert.equal(savedTest.notification.status, 'sent');
   assert.equal(aisensyCalls.length, 2);
   assert.equal(aisensyCalls[1].destination, '919876500099');
+
+  const customRes = await fetch(`${base}/api/staff/notifications/test`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ recipient: '9876500088' }),
+  });
+  assert.equal(customRes.status, 200);
+  const customPayload = await customRes.json();
+  assert.equal(customPayload.testRecipient, '+919876500088');
+  assert.equal(customPayload.notification.to, '+919876500088');
+  assert.equal(customPayload.notification.status, 'sent');
+  assert.equal(aisensyCalls.length, 3);
+  assert.equal(aisensyCalls[2].destination, '919876500088');
   const updatedOutbox = await fetch(`${base}/api/staff/outbox`, {
     headers: { 'x-staff-token': token },
   }).then((r) => r.json());
-  assert.equal(updatedOutbox.outbox[0].to, '+919876500099');
+  assert.equal(updatedOutbox.testRecipient, '+919876500099');
+  assert.equal(updatedOutbox.testRecipientSaved, '+919876500099');
+  assert.equal(updatedOutbox.outbox[0].to, '+919876500088');
+
+  const resetTestRecipient = await fetch(`${base}/api/staff/notifications/test-recipient`, {
+    method: 'PUT',
+    headers: auth,
+    body: JSON.stringify({ recipient: '' }),
+  });
+  assert.equal(resetTestRecipient.status, 200);
+  const resetPayload = await resetTestRecipient.json();
+  assert.equal(resetPayload.testRecipient, '+15559564183');
+  assert.equal(resetPayload.testRecipientSaved, '');
+  const resetOutbox = await fetch(`${base}/api/staff/outbox`, {
+    headers: { 'x-staff-token': token },
+  }).then((r) => r.json());
+  assert.equal(resetOutbox.testRecipient, '+15559564183');
+  assert.equal(resetOutbox.testRecipientSaved, '');
 });
