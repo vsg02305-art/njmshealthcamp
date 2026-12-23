@@ -41,6 +41,13 @@ function defaults() {
   };
 }
 
+function needsSenderNumberMigration(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return false;
+  const storedVersion = Number(snapshot.version) || 1;
+  const storedNumber = snapshot.whatsapp && typeof snapshot.whatsapp === 'object' ? snapshot.whatsapp.number : '';
+  return storedVersion < 2 || storedNumber === LEGACY_CAMP_WHATSAPP_NUMBER;
+}
+
 function normalizeState(raw) {
   const parsed = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const storedVersion = Number(parsed.version) || 1;
@@ -54,7 +61,7 @@ function normalizeState(raw) {
   };
   // New AiSensy sender number: migrate legacy/default saved state once without
   // overwriting a number that staff deliberately chose later.
-  if (storedVersion < 2) {
+  if (storedVersion < 2 || next.whatsapp.number === LEGACY_CAMP_WHATSAPP_NUMBER) {
     if (!next.whatsapp.number || next.whatsapp.number === LEGACY_CAMP_WHATSAPP_NUMBER) {
       next.whatsapp.number = DEFAULT_CAMP_WHATSAPP_NUMBER;
     }
@@ -249,7 +256,7 @@ export async function initializeStore(options = {}) {
   const backendProvided = Object.prototype.hasOwnProperty.call(options, 'backend');
   const targetBackend = backendProvided ? options.backend : createPostgresBackend();
   const local = loadLocalState();
-  const localNeedsMigration = (Number(local.state?.version) || 1) < 2;
+  const localNeedsMigration = needsSenderNumberMigration(local.state);
   let nextState = normalizeState(local.state);
   let source = local.source;
 
@@ -270,7 +277,7 @@ export async function initializeStore(options = {}) {
   }
   const remote = await targetBackend.load();
   if (remote && remote.state) {
-    const remoteNeedsMigration = (Number(remote.state?.version) || 1) < 2;
+    const remoteNeedsMigration = needsSenderNumberMigration(remote.state);
     nextState = normalizeState(remote.state);
     source = remote.source || 'database';
     if (applyLegacySampleReset(nextState)) {
