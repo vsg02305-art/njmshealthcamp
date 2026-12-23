@@ -211,8 +211,11 @@ function loadLocalState() {
   const file = dataFile();
   if (fs.existsSync(file)) {
     try {
+      const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const normalized = normalizeState(raw);
+      if (needsSenderNumberMigration(raw)) writeLocalState(normalized);
       return {
-        state: normalizeState(JSON.parse(fs.readFileSync(file, 'utf8'))),
+        state: normalized,
         source: 'local-file',
       };
     } catch (err) {
@@ -256,7 +259,6 @@ export async function initializeStore(options = {}) {
   const backendProvided = Object.prototype.hasOwnProperty.call(options, 'backend');
   const targetBackend = backendProvided ? options.backend : createPostgresBackend();
   const local = loadLocalState();
-  const localNeedsMigration = needsSenderNumberMigration(local.state);
   let nextState = normalizeState(local.state);
   let source = local.source;
 
@@ -266,7 +268,7 @@ export async function initializeStore(options = {}) {
         'Durable storage is not configured. Verify the Supabase database connection before running the production server.',
       );
     }
-    if (applyLegacySampleReset(nextState) || localNeedsMigration) writeLocalState(nextState);
+    if (applyLegacySampleReset(nextState)) writeLocalState(nextState);
     state = nextState;
     initInfo = { mode: 'local', source, restoredFromBackup: source === 'local-backup' };
     return initInfo;
