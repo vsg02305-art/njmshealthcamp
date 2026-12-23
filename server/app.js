@@ -42,6 +42,7 @@ import {
   notificationProvider,
   publicProviderStatus,
   retryNotification,
+  retryPendingNotifications,
 } from './notifications.js';
 import { buildTemplateCsv, importCsv } from './csv.js';
 import { buildRosterPdf, buildRosterXlsx, rosterRows } from './export.js';
@@ -561,6 +562,30 @@ export function createApp() {
     const state = getState();
     res.json({
       outbox: state.outbox,
+      provider: publicProviderStatus(),
+    });
+  });
+
+  app.post('/api/staff/outbox/retry-batch', requireStaff, async (req, res) => {
+    const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const ids = rawIds
+      .filter((id) => typeof id === 'string' && id.trim())
+      .map((id) => id.trim());
+    if (!ids.length) {
+      return res.status(400).json({ error: 'Select at least one pending notification to retry.' });
+    }
+    if (ids.length > 50) {
+      return res.status(400).json({ error: 'Retry at most 50 notifications at a time.' });
+    }
+    const result = await retryPendingNotifications(ids);
+    const notifications = result.notifications;
+    return res.json({
+      notifications,
+      processed: notifications.length,
+      sent: notifications.filter((n) => n.status === 'sent' || n.status === 'delivered').length,
+      failed: notifications.filter((n) => n.status === 'failed').length,
+      manual: notifications.filter((n) => n.status === 'manual').length,
+      skipped: result.skipped,
       provider: publicProviderStatus(),
     });
   });

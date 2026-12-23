@@ -520,6 +520,38 @@ export async function retryNotification(id) {
   return record;
 }
 
+/**
+ * Retries a batch of explicitly selected failed/manual notifications once.
+ * Sent and delivered rows are skipped so staff cannot accidentally duplicate them.
+ */
+export async function retryPendingNotifications(ids = []) {
+  const state = getState();
+  const pending = [];
+  let skipped = 0;
+  const uniqueIds = [...new Set((Array.isArray(ids) ? ids : []).map((id) => String(id || '').trim()).filter(Boolean))];
+  for (const id of uniqueIds) {
+    const record = state.outbox.find((r) => r.id === id);
+    if (!record || (record.status !== 'failed' && record.status !== 'manual')) {
+      skipped += 1;
+      continue;
+    }
+    pending.push(record);
+  }
+
+  const notifications = new Array(pending.length);
+  let cursor = 0;
+  async function worker() {
+    while (cursor < pending.length) {
+      const index = cursor;
+      cursor += 1;
+      notifications[index] = await retryNotification(pending[index].id);
+    }
+  }
+  const workers = Math.min(3, pending.length);
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+  return { notifications: notifications.filter(Boolean), skipped };
+}
+
 /** Marks a manual (wa.me) message as sent once staff confirm they pressed send in WhatsApp. */
 export function markNotificationSent(id) {
   const state = getState();

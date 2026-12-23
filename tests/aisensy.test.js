@@ -49,10 +49,17 @@ test('registration sends automatically through an AiSensy API campaign', async (
   assert.deepEqual(saved.notificationProvider.requiredEnv, ['AISENSY_API_KEY', 'AISENSY_CAMPAIGN_NAME']);
 
   const aisensyCalls = [];
+  let failNextAiSensy = false;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
     if (String(url).includes('backend.aisensy.com/campaign/t1/api/v2')) {
       aisensyCalls.push(JSON.parse(options.body));
+      if (failNextAiSensy) {
+        return new Response(JSON.stringify({ result: false, message: 'Simulated campaign outage' }), {
+          status: 502,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       return new Response(JSON.stringify({ result: true, message: 'Message sent successfully', messageId: 'ai-msg-1' }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -104,4 +111,58 @@ test('registration sends automatically through an AiSensy API campaign', async (
   assert.equal(bootstrap.whatsapp.autoSend, true);
   assert.equal(bootstrap.whatsapp.sender, '+919021998667');
   assert.ok(!JSON.stringify(bootstrap).includes('test-aisensy-key'));
+
+  failNextAiSensy = true;
+  const failedRegistration = await fetch(`${base}/api/public/registrations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Retry Patient',
+      age: 44,
+      gender: 'Female',
+      phone: '9876500012',
+      address: '22 Test Street, Nagpur',
+      specialty: 'ent',
+      symptoms: 'Blocked nose',
+      slotId: 'S1',
+    }),
+  });
+  assert.equal(failedRegistration.status, 201);
+  const failedRegistered = await failedRegistration.json();
+  assert.equal(failedRegistered.notification.status, 'failed');
+  assert.equal(failedRegistered.notification.provider, 'aisensy');
+  const failedId = failedRegistered.notification.id;
+  failNextAiSensy = false;
+  assert.equal(aisensyCalls.length, 2);
+
+  const unauthorizedBulk = await fetch(`${base}/api/staff/outbox/retry-batch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids: [failedId] }),
+  });
+  assert.equal(unauthorizedBulk.status, 401);
+
+  const bulkRetryRes = await fetch(`${base}/api/staff/outbox/retry-batch`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ ids: [failedId, registered.notification.id] }),
+  });
+  assert.equal(bulkRetryRes.status, 200);
+  const bulkRetry = await bulkRetryRes.json();
+  assert.equal(bulkRetry.processed, 1);
+  assert.equal(bulkRetry.sent, 1);
+  assert.equal(bulkRetry.failed, 0);
+  assert.equal(bulkRetry.skipped, 1);
+  assert.equal(bulkRetry.notifications.length, 1);
+  assert.equal(bulkRetry.notifications[0].id, failedId);
+  assert.equal(bulkRetry.notifications[0].status, 'sent');
+  assert.equal(aisensyCalls.length, 3);
+  assert.equal(aisensyCalls[2].destination, '919876500012');
+  assert.equal(aisensyCalls[2].campaignName, 'Camp Registration');
+
+  const outbox = await fetch(`${base}/api/staff/outbox`, {
+    headers: { 'x-staff-token': token },
+  }).then((res) => res.json());
+  assert.equal(outbox.outbox.find((r) => r.id === failedId).status, 'sent');
+  assert.equal(outbox.outbox.find((r) => r.id === registered.notification.id).status, 'sent');
 });
