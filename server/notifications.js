@@ -54,9 +54,18 @@ export function notificationProvider() {
   const whatsappFrom = backendNumber ? `whatsapp:${backendNumber}` : envWhatsAppFrom;
   const aiKey = env('AISENSY_API_KEY');
   const aiCampaign = env('AISENSY_CAMPAIGN_NAME');
+  const aiRegistrationCampaign = env('AISENSY_REGISTRATION_CAMPAIGN_NAME') || aiCampaign;
+  const aiApproachingCampaign = env('AISENSY_TURN_APPROACHING_CAMPAIGN_NAME') || aiCampaign;
+  const aiCalledCampaign = env('AISENSY_TURN_CALLED_CAMPAIGN_NAME') || aiCampaign;
+  const aiHasCampaign = Boolean(
+    aiCampaign || aiRegistrationCampaign || aiApproachingCampaign || aiCalledCampaign,
+  );
+  const aiMissing = [];
+  if (aiKey && !aiHasCampaign) aiMissing.push('AISENSY_CAMPAIGN_NAME');
+  if (!aiKey && aiHasCampaign) aiMissing.push('AISENSY_API_KEY');
 
   const metaPartial = Boolean(metaToken || metaPhoneId);
-  const aiPartial = Boolean(aiKey || aiCampaign);
+  const aiPartial = Boolean(aiKey || aiHasCampaign);
   const twilioPartial = Boolean(sid || token || smsFrom || envWhatsAppFrom);
 
   if (metaToken && metaPhoneId) {
@@ -74,12 +83,12 @@ export function notificationProvider() {
     };
   }
 
-  if (aiKey && aiCampaign) {
+  if (aiKey && aiHasCampaign) {
     const sharedTemplateParams = env('AISENSY_TEMPLATE_PARAMS');
     const campaignNames = {
-      registration_confirmation: env('AISENSY_REGISTRATION_CAMPAIGN_NAME') || aiCampaign,
-      turn_approaching: env('AISENSY_TURN_APPROACHING_CAMPAIGN_NAME') || aiCampaign,
-      turn_called: env('AISENSY_TURN_CALLED_CAMPAIGN_NAME') || aiCampaign,
+      registration_confirmation: aiRegistrationCampaign,
+      turn_approaching: aiApproachingCampaign,
+      turn_called: aiCalledCampaign,
     };
     const templateParams = {
       registration_confirmation:
@@ -123,7 +132,7 @@ export function notificationProvider() {
       channels,
       missing: [
         ...(metaPartial ? ['WHATSAPP_CLOUD_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'] : []),
-        ...(aiPartial ? ['AISENSY_API_KEY', 'AISENSY_CAMPAIGN_NAME'] : []),
+        ...(aiPartial ? aiMissing : []),
       ].filter((k) => !env(k)),
       senderNumber: backendNumber,
       smsFrom,
@@ -139,8 +148,7 @@ export function notificationProvider() {
     if (!metaPhoneId) missing.push('WHATSAPP_PHONE_NUMBER_ID');
   }
   if (aiPartial) {
-    if (!aiKey) missing.push('AISENSY_API_KEY');
-    if (!aiCampaign) missing.push('AISENSY_CAMPAIGN_NAME');
+    missing.push(...aiMissing);
   }
   if (twilioPartial) {
     if (!sid) missing.push('TWILIO_ACCOUNT_SID');
@@ -202,7 +210,10 @@ export function publicProviderStatus() {
       p.mode === 'meta'
         ? ['WHATSAPP_CLOUD_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID']
         : p.mode === 'aisensy'
-          ? ['AISENSY_API_KEY', 'AISENSY_CAMPAIGN_NAME']
+          ? [
+              'AISENSY_API_KEY',
+              p.campaignName ? 'AISENSY_CAMPAIGN_NAME' : 'AISENSY_REGISTRATION_CAMPAIGN_NAME',
+            ]
           : [],
     label: autoSend ? baseLabel : `${baseLabel} — auto-send off`,
     note,
