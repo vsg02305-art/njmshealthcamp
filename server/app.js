@@ -95,6 +95,7 @@ function requireStaff(req, res, next) {
 
 function campBootstrap(state) {
   const { slots, allSlotsFull } = slotAvailability(state);
+  const provider = publicProviderStatus();
   return {
     state: { publicView: state.publicView, registrationOpen: state.registrationOpen },
     event: EVENT,
@@ -102,7 +103,13 @@ function campBootstrap(state) {
     specialties: SPECIALTIES,
     allSlotsFull,
     totalCapacity: totalCapacity(state),
-    notificationProvider: publicProviderStatus(),
+    notificationProvider: provider,
+    whatsapp: {
+      mode: provider.mode,
+      configured: provider.configured,
+      autoSend: provider.autoSend,
+      sender: provider.senderNumber || '',
+    },
   };
 }
 

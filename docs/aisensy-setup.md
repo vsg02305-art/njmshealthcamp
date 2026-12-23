@@ -58,4 +58,6 @@ In the staff console, open **WhatsApp settings** and save the camp WhatsApp numb
 
 After adding the variables and redeploying, open the staff console. The provider status should show **AiSensy WhatsApp API** with no missing environment variables. Register one test patient; the outbox row should show **Sent** with provider `aisensy`.
 
+`GET /api/public/bootstrap` exposes the full public provider status at `notificationProvider` and also includes a compatibility `whatsapp` summary with `mode`, `configured`, `autoSend`, and `sender`.
+
 If `AISENSY_API_KEY` is missing or no AiSensy campaign (general or category-specific) is configured, the app falls back to the existing one-tap `wa.me` links instead of blocking registration. If only a category-specific campaign is set, messages for other categories fail clearly until a matching campaign is configured.

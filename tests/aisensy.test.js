@@ -99,5 +99,9 @@ test('registration sends automatically through an AiSensy API campaign', async (
   assert.equal(bootstrap.notificationProvider.mode, 'aisensy');
   assert.equal(bootstrap.notificationProvider.manual, false);
   assert.equal(bootstrap.notificationProvider.senderNumber, '+919021998667');
+  assert.equal(bootstrap.whatsapp.mode, 'aisensy');
+  assert.equal(bootstrap.whatsapp.configured, true);
+  assert.equal(bootstrap.whatsapp.autoSend, true);
+  assert.equal(bootstrap.whatsapp.sender, '+919021998667');
   assert.ok(!JSON.stringify(bootstrap).includes('test-aisensy-key'));
 });
