@@ -1534,6 +1534,12 @@ function OfflineUpload({ data, perform, busy }) {
 
 /* ---------- Notification outbox log ---------- */
 
+function freeWhatsAppLink(record) {
+  if (record && record.link) return record.link;
+  const digits = String((record && record.to) || '').replace(/\D/g, '');
+  return digits ? `https://wa.me/${digits}?text=${encodeURIComponent((record && record.body) || '')}` : '';
+}
+
 function OutboxLog({ data }) {
   const { data: outboxData, error, loading, refresh } = usePolling(
     () => apiRequest('/api/staff/outbox', { staff: true }),
@@ -1549,6 +1555,11 @@ function OutboxLog({ data }) {
   const [confirmBulk, setConfirmBulk] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
   const [testingSend, setTestingSend] = useState(false);
+  const [batchQueue, setBatchQueue] = useState([]);
+  const [batchIndex, setBatchIndex] = useState(0);
+  const [batchSent, setBatchSent] = useState(0);
+  const [batchSkipped, setBatchSkipped] = useState(0);
+  const [batchBusy, setBatchBusy] = useState(false);
   const selectAllRef = useRef(null);
 
   const provider = (outboxData && outboxData.provider) || data.notificationProvider || null;
@@ -1563,6 +1574,10 @@ function OutboxLog({ data }) {
   const selectedRows = pendingRows.filter((r) => selectedSet.has(r.id));
   const allSelectableSelected = pendingRowIds.length > 0 && pendingRowIds.every((id) => selectedSet.has(id));
   const canAutoSend = Boolean(provider && provider.configured && !provider.manual);
+  const batchActive = batchQueue.length > 0 && batchIndex < batchQueue.length;
+  const batchCurrent = batchActive ? batchQueue[batchIndex] : null;
+  const batchCurrentLink = batchCurrent ? freeWhatsAppLink(batchCurrent) : '';
+  const batchLocksControls = bulkSending || batchActive;
 
   useEffect(() => {
     const pendingNow = new Set(
@@ -1581,12 +1596,12 @@ function OutboxLog({ data }) {
   }, [selectedRows.length, allSelectableSelected]);
 
   function toggleSelection(id) {
-    if (bulkSending) return;
+    if (batchLocksControls) return;
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   }
 
   function toggleSelectAllPending() {
-    if (bulkSending) return;
+    if (batchLocksControls) return;
     setSelectedIds((prev) => {
       if (allSelectableSelected) {
         const visible = new Set(pendingRowIds);
@@ -1633,6 +1648,7 @@ function OutboxLog({ data }) {
   }
 
   async function retryPendingBatch(ids) {
+    if (batchActive) return;
     if (!canAutoSend) {
       setRetryError('Bulk retry needs an automatic messaging provider.');
       return;
@@ -1685,6 +1701,82 @@ function OutboxLog({ data }) {
       return;
     }
     retryPendingBatch(pendingRowIds);
+  }
+
+  function startFreeBatch(ids) {
+    if (batchActive || bulkSending) return;
+    const byId = new Map(outbox.map((r) => [r.id, r]));
+    const queue = ids
+      .map((id) => byId.get(id))
+      .filter(Boolean)
+      .filter((r) => r.status === 'manual' || r.status === 'failed');
+    if (!queue.length) {
+      setRetryError('Select at least one Failed or Ready to Send message for the free batch sender.');
+      return;
+    }
+    setConfirmBulk('');
+    setRetryError('');
+    setRetryNotice('');
+    setBatchQueue(queue.map((r) => ({ ...r })));
+    setBatchIndex(0);
+    setBatchSent(0);
+    setBatchSkipped(0);
+  }
+
+  function advanceFreeBatch(wasSent) {
+    const nextSent = batchSent + (wasSent ? 1 : 0);
+    const nextSkipped = batchSkipped + (wasSent ? 0 : 1);
+    if (batchIndex + 1 >= batchQueue.length) {
+      setRetryNotice(
+        `Free batch finished: ${nextSent} message(s) marked sent, ${nextSkipped} skipped. Skipped messages remain pending in the outbox.`,
+      );
+      setBatchQueue([]);
+      setBatchIndex(0);
+      setBatchSent(0);
+      setBatchSkipped(0);
+      return;
+    }
+    setBatchSent(nextSent);
+    setBatchSkipped(nextSkipped);
+    setBatchIndex((index) => index + 1);
+  }
+
+  function skipFreeBatchCurrent() {
+    if (!batchActive || batchBusy) return;
+    advanceFreeBatch(false);
+  }
+
+  function stopFreeBatch() {
+    if (batchBusy) return;
+    setRetryNotice(
+      `Free batch stopped: ${batchSent} message(s) marked sent, ${batchSkipped} skipped. Remaining messages stay pending.`,
+    );
+    setBatchQueue([]);
+    setBatchIndex(0);
+    setBatchSent(0);
+    setBatchSkipped(0);
+  }
+
+  async function markFreeBatchCurrentSent() {
+    if (!batchCurrent || batchBusy) return;
+    setBatchBusy(true);
+    setRetryError('');
+    setRetryNotice('');
+    try {
+      await apiRequest(`/api/staff/outbox/${batchCurrent.id}/mark-sent`, {
+        method: 'POST',
+        staff: true,
+        body: {},
+      });
+      advanceFreeBatch(true);
+      await refresh();
+    } catch (err) {
+      setRetryError(
+        err.message || 'Unable to mark the current message sent. The batch is paused on this recipient.' ,
+      );
+    } finally {
+      setBatchBusy(false);
+    }
   }
 
   async function sendTestMessage() {
@@ -1761,6 +1853,68 @@ function OutboxLog({ data }) {
         </div>
       )}
 
+      {batchActive && batchCurrent && (
+        <div className="card free-batch-runner" role="region" aria-label="Free batch WhatsApp sender">
+          <div className="queue-head">
+            <div>
+              <h3>Free Batch WhatsApp Sender</h3>
+              <p className="small muted" style={{ margin: 0 }}>
+                Message {batchIndex + 1} of {batchQueue.length} · open WhatsApp, press Send, then click Sent &amp; Next.
+              </p>
+            </div>
+            <div className="btn-row" style={{ margin: 0 }}>
+              <button type="button" className="btn btn-outline btn-sm" disabled={batchBusy} onClick={stopFreeBatch}>
+                Stop Batch
+              </button>
+            </div>
+          </div>
+          <div className="free-batch-progress" aria-label={`Batch progress ${batchIndex} of ${batchQueue.length}`}>
+            <div
+              className="free-batch-progress-bar"
+              style={{ width: `${Math.round((batchIndex / batchQueue.length) * 100)}%` }}
+            />
+          </div>
+          <div className="free-batch-meta">
+            <span>
+              <strong>Recipient:</strong> {batchCurrent.patientName} · {batchCurrent.to}
+            </span>
+            <span>
+              <strong>Token:</strong> #{batchCurrent.token}
+            </span>
+            <span>
+              <strong>Category:</strong> {batchCurrent.categoryLabel || batchCurrent.category}
+            </span>
+            <span>
+              <strong>Progress:</strong> {batchSent} sent · {batchSkipped} skipped
+            </span>
+          </div>
+          <div className="free-batch-message">{batchCurrent.body}</div>
+          <div className="btn-row" style={{ marginTop: 12 }}>
+            {batchCurrentLink && (
+              <a className="btn btn-gold btn-sm" href={batchCurrentLink} target="_blank" rel="noreferrer">
+                Open WhatsApp for #{batchCurrent.token}
+              </a>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={batchBusy}
+              onClick={markFreeBatchCurrentSent}
+            >
+              {batchBusy ? 'Saving…' : 'Sent & Next'}
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" disabled={batchBusy} onClick={skipFreeBatchCurrent}>
+              Skip
+            </button>
+          </div>
+          <p className="small muted" style={{ margin: '10px 0 0' }}>
+            Free sending works one message at a time through WhatsApp Web or the phone app. Sign in with the camp number{' '}
+            {provider && provider.senderNumber ? provider.senderNumber : data.whatsapp?.number || ''} before starting, and keep
+            this tab open.
+          </p>
+        </div>
+      )}
+
       {retryNotice && (
         <div className="alert alert-warn" role="status">
           {retryNotice}
@@ -1814,7 +1968,8 @@ function OutboxLog({ data }) {
             <strong>Select pending messages to retry or send all pending messages.</strong>
             <div className="small" style={{ marginTop: 4 }}>
               Tick individual recipients and choose <b>Send Selected</b>, or use <b>Send All Pending</b> for every Failed and
-              Ready to Send message in the current filter. Sent and Delivered messages are skipped.
+              Ready to Send message in the current filter. For free one-by-one sending, choose <b>Free Batch Selected</b> or{' '}
+              <b>Free Batch All Pending</b>. Sent and Delivered messages are skipped.
             </div>
             <div className="small" style={{ marginTop: 4 }}>
               Selected: <strong>{selectedRows.length}</strong> of {pendingRows.length} pending in current filter
@@ -1828,8 +1983,24 @@ function OutboxLog({ data }) {
           <div className="btn-row" style={{ margin: 0 }}>
             <button
               type="button"
+              className="btn btn-outline btn-sm"
+              disabled={testingSend || batchLocksControls || selectedRows.length === 0}
+              onClick={() => startFreeBatch(selectedRows.map((r) => r.id))}
+            >
+              Free Batch Selected ({selectedRows.length})
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={testingSend || batchLocksControls || pendingRows.length === 0}
+              onClick={() => startFreeBatch(pendingRowIds)}
+            >
+              Free Batch All Pending ({pendingRows.length})
+            </button>
+            <button
+              type="button"
               className="btn btn-gold btn-sm"
-              disabled={testingSend || bulkSending}
+              disabled={testingSend || batchLocksControls}
               onClick={sendTestMessage}
             >
               {testingSend ? 'Sending test…' : `Send Test Message (${testRecipient})`}
@@ -1839,7 +2010,7 @@ function OutboxLog({ data }) {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={bulkSending || !canAutoSend || (confirmBulk === 'selected' && selectedRows.length === 0)}
+                  disabled={batchLocksControls || !canAutoSend || (confirmBulk === 'selected' && selectedRows.length === 0)}
                   onClick={confirmBulkSend}
                 >
                   {bulkSending
@@ -1851,7 +2022,7 @@ function OutboxLog({ data }) {
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
-                  disabled={bulkSending}
+                  disabled={batchLocksControls}
                   onClick={() => setConfirmBulk('')}
                 >
                   Cancel
@@ -1862,7 +2033,7 @@ function OutboxLog({ data }) {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={bulkSending || !canAutoSend || selectedRows.length === 0}
+                  disabled={batchLocksControls || !canAutoSend || selectedRows.length === 0}
                   onClick={() => setConfirmBulk('selected')}
                 >
                   {bulkSending ? bulkProgress || 'Sending…' : `Send Selected (${selectedRows.length})`}
@@ -1870,7 +2041,7 @@ function OutboxLog({ data }) {
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
-                  disabled={bulkSending || !canAutoSend || pendingRows.length === 0}
+                  disabled={batchLocksControls || !canAutoSend || pendingRows.length === 0}
                   onClick={() => setConfirmBulk('all')}
                 >
                   {bulkSending ? bulkProgress || 'Sending…' : `Send All Pending (${pendingRows.length})`}
@@ -1905,7 +2076,7 @@ function OutboxLog({ data }) {
                       type="checkbox"
                       aria-label="Select all pending messages in current filter"
                       checked={allSelectableSelected}
-                      disabled={bulkSending || pendingRowIds.length === 0}
+                      disabled={batchLocksControls || pendingRowIds.length === 0}
                       onChange={toggleSelectAllPending}
                     />
                   </th>
@@ -1935,7 +2106,7 @@ function OutboxLog({ data }) {
                           type="checkbox"
                           aria-label={`Select ${r.categoryLabel || r.category} message for token ${r.token} (${r.to})`}
                           checked={selectedSet.has(r.id)}
-                          disabled={bulkSending}
+                          disabled={batchLocksControls}
                           onChange={() => toggleSelection(r.id)}
                         />
                       ) : (
@@ -1969,16 +2140,21 @@ function OutboxLog({ data }) {
                     </td>
                     <td>
                       <div className="row-actions">
-                        {r.status === 'manual' && r.link && (
-                          <a className="btn btn-gold btn-xs" href={r.link} target="_blank" rel="noreferrer">
+                        {(r.status === 'manual' || r.status === 'failed') && freeWhatsAppLink(r) && (
+                          <a
+                            className="btn btn-gold btn-xs"
+                            href={freeWhatsAppLink(r)}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
                             Send on WhatsApp
                           </a>
                         )}
-                        {r.status === 'manual' && (
+                        {(r.status === 'manual' || r.status === 'failed') && (
                           <button
                             type="button"
                             className="btn btn-outline btn-xs"
-                            disabled={bulkSending || retrying === r.id}
+                            disabled={batchLocksControls || retrying === r.id}
                             onClick={() => markSent(r)}
                           >
                             {retrying === r.id ? 'Saving…' : 'Mark Sent'}
@@ -1988,7 +2164,7 @@ function OutboxLog({ data }) {
                           <button
                             type="button"
                             className="btn btn-outline btn-xs"
-                            disabled={bulkSending || retrying === r.id}
+                            disabled={batchLocksControls || retrying === r.id}
                             onClick={() => retry(r)}
                           >
                             {retrying === r.id ? 'Retrying…' : 'Retry'}

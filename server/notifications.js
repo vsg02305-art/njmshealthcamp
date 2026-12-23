@@ -725,13 +725,14 @@ export async function retryPendingNotifications(ids = []) {
   return { notifications: notifications.filter(Boolean), skipped };
 }
 
-/** Marks a manual (wa.me) message as sent once staff confirm they pressed send in WhatsApp. */
+/** Marks a manual (wa.me) or failed message as sent once staff confirm they pressed send in WhatsApp. */
 export function markNotificationSent(id) {
   const state = getState();
   const record = state.outbox.find((r) => r.id === id);
   if (!record) return null;
-  if (record.status === 'manual') {
+  if (record.status === 'manual' || record.status === 'failed') {
     record.status = 'sent';
+    record.error = null;
     record.markedSentAt = new Date().toISOString();
     record.updatedAt = new Date().toISOString();
     save();

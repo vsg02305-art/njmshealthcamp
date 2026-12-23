@@ -70,11 +70,16 @@ the last 24 hours). Use an approved template for automatic registration confirma
 If `TWILIO_WHATSAPP_FROM` is absent, Twilio uses the WhatsApp sending number saved in the staff
 console. Twilio trial/sandbox limitations apply to unverified recipients.
 
-## Option C — Free manual `wa.me` links
+## Option C — Free manual `wa.me` links and batch sender
 
 Set `WHATSAPP_PROVIDER=wa_link` (or leave all provider credentials blank). Each registration
 still succeeds and the outbox gives staff a one-tap `https://wa.me/<number>?text=...` link.
 Open it on a phone with WhatsApp and press send from the camp’s own number.
+
+In **Notification Outbox**, staff can also select pending messages and use **Free Batch Selected** or
+**Free Batch All Pending**. The free batch runner shows one recipient at a time, opens their
+pre-filled WhatsApp link, and moves to the next message when staff click **Sent & Next**. This needs
+no paid API or credentials. See [free-whatsapp-batch.md](./free-whatsapp-batch.md).
 
 ## Verify after adding credentials
 

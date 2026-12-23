@@ -325,6 +325,53 @@ textarea {
   align-items: center;
 }
 
+.free-batch-runner {
+  border: 1px solid rgba(224, 169, 59, 0.55);
+  background: linear-gradient(180deg, #fffdf7 0%, #fff9ec 100%);
+}
+
+.free-batch-progress {
+  height: 10px;
+  margin: 14px 0 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #efe6e4;
+}
+
+.free-batch-progress-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--saffron) 0%, var(--gold) 100%);
+  transition: width 0.25s ease;
+}
+
+.free-batch-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 0.9rem;
+}
+
+.free-batch-message {
+  max-height: 220px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid rgba(224, 169, 59, 0.35);
+  border-radius: 8px;
+  background: #fffaf0;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 640px) {
+  .free-batch-meta {
+    flex-direction: column;
+    gap: 4px;
+  }
+}
+
 /* ---------- Alerts & badges ---------- */
 
 .alert {
