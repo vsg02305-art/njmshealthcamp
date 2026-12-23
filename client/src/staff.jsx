@@ -1555,6 +1555,7 @@ function OutboxLog({ data }) {
   const [confirmBulk, setConfirmBulk] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
   const [testingSend, setTestingSend] = useState(false);
+  const [testNumber, setTestNumber] = useState('');
   const [batchQueue, setBatchQueue] = useState([]);
   const [batchIndex, setBatchIndex] = useState(0);
   const [batchSent, setBatchSent] = useState(0);
@@ -1785,19 +1786,31 @@ function OutboxLog({ data }) {
     setRetryError('');
     setRetryNotice('');
     try {
+      const customRecipient = testNumber.trim();
       const res = await apiRequest('/api/staff/notifications/test', {
         method: 'POST',
         staff: true,
-        body: {},
+        body: customRecipient ? { recipient: customRecipient } : {},
       });
       const n = res.notification || {};
-      const recipient = res.testRecipient || testRecipient;
+      const recipient = res.testRecipient || n.to || testRecipient;
+      const providerId = (n.providerResponse && n.providerResponse.submittedMessageId) || n.providerSid;
+      const providerDetail = [
+        n.providerResponse && n.providerResponse.message,
+        n.providerResponse && n.providerResponse.aisTraceId ? `trace ${n.providerResponse.aisTraceId}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
       if (n.status === 'failed') {
-        setRetryError(`Test message to ${recipient} failed: ${n.error || 'provider error'}.`);
+        setRetryError(
+          `Test message to ${recipient} failed: ${n.error || 'provider error'}${providerDetail ? ` (${providerDetail})` : ''}.`,
+        );
       } else if (n.status === 'manual') {
         setRetryNotice(`Test message to ${recipient} is ready for manual sending in the outbox.`);
       } else {
-        setRetryNotice(`Test message sent to ${recipient} — status ${n.status}.`);
+        setRetryNotice(
+          `Test message accepted for ${recipient}${providerId ? ` — provider ID ${providerId}` : ''}. Delivery is confirmed in the AiSensy campaign report.`,
+        );
       }
       await refresh();
     } catch (err) {
@@ -1997,13 +2010,28 @@ function OutboxLog({ data }) {
             >
               Free Batch All Pending ({pendingRows.length})
             </button>
+            <div className="field" style={{ marginBottom: 0, minWidth: 160 }}>
+              <label htmlFor="notification-test-number" className="small">
+                Test WhatsApp number
+              </label>
+              <input
+                id="notification-test-number"
+                type="tel"
+                inputMode="tel"
+                className="input"
+                placeholder={testRecipient}
+                value={testNumber}
+                disabled={testingSend || batchLocksControls}
+                onChange={(event) => setTestNumber(event.target.value)}
+              />
+            </div>
             <button
               type="button"
               className="btn btn-gold btn-sm"
               disabled={testingSend || batchLocksControls}
               onClick={sendTestMessage}
             >
-              {testingSend ? 'Sending test…' : `Send Test Message (${testRecipient})`}
+              {testingSend ? 'Sending test…' : `Send Test Message (${testNumber.trim() || testRecipient})`}
             </button>
             {confirmBulk ? (
               <>
@@ -2122,6 +2150,14 @@ function OutboxLog({ data }) {
                     <td className="message-cell">
                       {r.body}
                       {r.error ? <div className="small" style={{ color: 'var(--err)', marginTop: 4 }}>{r.error}</div> : null}
+                      {r.providerSid ? (
+                        <div className="small muted" style={{ marginTop: 4 }}>
+                          Provider ID: {r.providerSid}
+                        </div>
+                      ) : null}
+                      {r.providerResponse && r.providerResponse.aisTraceId ? (
+                        <div className="small muted">AiSensy trace: {r.providerResponse.aisTraceId}</div>
+                      ) : null}
                     </td>
                     <td className="nowrap">{formatDateTime(r.createdAt)}</td>
                     <td className="nowrap">
@@ -2170,7 +2206,27 @@ function OutboxLog({ data }) {
                             {retrying === r.id ? 'Retrying…' : 'Retry'}
                           </button>
                         )}
-                        {r.status !== 'manual' && r.status !== 'failed' && <span className="small muted">—</span>}
+                        {r.status === 'sent' && !r.providerSid && canAutoSend && (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-xs"
+                            disabled={batchLocksControls || retrying === r.id}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Resend this message to ${r.to}? If the earlier message reached them, they may receive it twice.`,
+                                )
+                              ) {
+                                retry(r);
+                              }
+                            }}
+                          >
+                            {retrying === r.id ? 'Resending…' : 'Resend'}
+                          </button>
+                        )}
+                        {r.status !== 'manual' &&
+                          r.status !== 'failed' &&
+                          !(r.status === 'sent' && !r.providerSid && canAutoSend) && <span className="small muted">—</span>}
                       </div>
                     </td>
                   </tr>
