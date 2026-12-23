@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { getState, save } from './store.js';
 import { getWhatsAppSettings } from './whatsapp.js';
-import { EVENT, SLOTS, SPECIALTIES } from './constants.js';
+import { EVENT, SLOTS } from './constants.js';
 import { patientSpecialtiesLabel, patientSpecialtiesDoctor } from './domain.js';
 
 const AISENSY_ENDPOINT = 'https://backend.aisensy.com/campaign/t1/api/v2';
@@ -428,24 +428,6 @@ async function deliver(provider, record) {
  * Never throws: a provider failure is recorded on the outbox row and does not
  * block registration or queue flow.
  */
-export async function deliverProviderTest(record) {
-  const provider = notificationProvider();
-  if (!provider.configured || provider.manual) {
-    throw new Error(`WhatsApp provider is not configured for automatic sending (${provider.mode}).`);
-  }
-  const sid = await deliver(provider, {
-    ...record,
-    channel: record.channel || 'whatsapp',
-    category: record.category || 'registration_confirmation',
-    specialties: record.specialties || [SPECIALTIES[0]?.id].filter(Boolean),
-    slotId: record.slotId || SLOTS[0]?.id || null,
-    patientName: record.patientName || 'Health Camp Test',
-    token: record.token ?? 0,
-    body: record.body || `${EVENT.appName} WhatsApp delivery test message.`,
-  });
-  return { provider: provider.mode, sid: sid || null };
-}
-
 export async function dispatchNotification(patient, category, { body, to } = {}) {
   const state = getState();
   const provider = notificationProvider();
