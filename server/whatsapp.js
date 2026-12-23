@@ -1,3 +1,6 @@
+export const LEGACY_CAMP_WHATSAPP_NUMBER = '+919021998667';
+export const DEFAULT_CAMP_WHATSAPP_NUMBER = '+15559564183';
+
 /**
  * Backend WhatsApp settings helpers.
  *

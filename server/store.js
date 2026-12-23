@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createPostgresBackend } from './persistence.js';
+import { DEFAULT_CAMP_WHATSAPP_NUMBER, LEGACY_CAMP_WHATSAPP_NUMBER } from './whatsapp.js';
 
 const BACKUP_INTERVAL_MS = 30 * 60 * 1000;
 const MAX_LOCAL_BACKUPS = 20;
@@ -28,20 +29,21 @@ function backupDir() {
 
 function defaults() {
   return {
-    version: 1,
+    version: 2,
     publicView: 'registration',
     registrationOpen: true,
     slotCapacities: {},
     tokenSeq: 0,
     patients: [],
     outbox: [],
-    whatsapp: { number: '', autoSend: true },
+    whatsapp: { number: DEFAULT_CAMP_WHATSAPP_NUMBER, autoSend: true },
     updatedAt: new Date().toISOString(),
   };
 }
 
 function normalizeState(raw) {
   const parsed = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const storedVersion = Number(parsed.version) || 1;
   const next = { ...defaults(), ...parsed };
   if (!Array.isArray(next.patients)) next.patients = [];
   if (!Array.isArray(next.outbox)) next.outbox = [];
@@ -50,6 +52,14 @@ function normalizeState(raw) {
     number: typeof wa.number === 'string' ? wa.number : '',
     autoSend: wa.autoSend !== false,
   };
+  // New AiSensy sender number: migrate legacy/default saved state once without
+  // overwriting a number that staff deliberately chose later.
+  if (storedVersion < 2) {
+    if (!next.whatsapp.number || next.whatsapp.number === LEGACY_CAMP_WHATSAPP_NUMBER) {
+      next.whatsapp.number = DEFAULT_CAMP_WHATSAPP_NUMBER;
+    }
+    next.version = 2;
+  }
   if (!next.slotCapacities || typeof next.slotCapacities !== 'object' || Array.isArray(next.slotCapacities)) {
     next.slotCapacities = {};
   }
@@ -239,6 +249,7 @@ export async function initializeStore(options = {}) {
   const backendProvided = Object.prototype.hasOwnProperty.call(options, 'backend');
   const targetBackend = backendProvided ? options.backend : createPostgresBackend();
   const local = loadLocalState();
+  const localNeedsMigration = (Number(local.state?.version) || 1) < 2;
   let nextState = normalizeState(local.state);
   let source = local.source;
 
@@ -248,7 +259,7 @@ export async function initializeStore(options = {}) {
         'Durable storage is not configured. Verify the Supabase database connection before running the production server.',
       );
     }
-    if (applyLegacySampleReset(nextState)) writeLocalState(nextState);
+    if (applyLegacySampleReset(nextState) || localNeedsMigration) writeLocalState(nextState);
     state = nextState;
     initInfo = { mode: 'local', source, restoredFromBackup: source === 'local-backup' };
     return initInfo;
@@ -259,12 +270,13 @@ export async function initializeStore(options = {}) {
   }
   const remote = await targetBackend.load();
   if (remote && remote.state) {
+    const remoteNeedsMigration = (Number(remote.state?.version) || 1) < 2;
     nextState = normalizeState(remote.state);
     source = remote.source || 'database';
     if (applyLegacySampleReset(nextState)) {
       await targetBackend.save(nextState, { forceBackup: true, reason: 'authorized-legacy-sample-reset' });
-    } else if (remote.backupNeedsSync) {
-      await targetBackend.save(nextState, { reason: 'startup-sync' });
+    } else if (remoteNeedsMigration || remote.backupNeedsSync) {
+      await targetBackend.save(nextState, { reason: remoteNeedsMigration ? 'sender-number-migration' : 'startup-sync' });
     }
     writeLocalState(nextState);
   } else {

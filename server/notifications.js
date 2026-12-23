@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { getState, save } from './store.js';
-import { getWhatsAppSettings, normalizeWhatsAppNumber } from './whatsapp.js';
+import { DEFAULT_CAMP_WHATSAPP_NUMBER, getWhatsAppSettings, normalizeWhatsAppNumber } from './whatsapp.js';
 import { EVENT, SLOTS } from './constants.js';
 import { patientSpecialtiesLabel, patientSpecialtiesDoctor } from './domain.js';
 
@@ -12,7 +12,7 @@ const AISENSY_DEFAULT_TEMPLATE_PARAMS = {
   turn_called: '{firstName},{token},{specialty}',
 };
 
-const DEFAULT_NOTIFICATION_TEST_RECIPIENT = '+15559564183';
+const DEFAULT_NOTIFICATION_TEST_RECIPIENT = DEFAULT_CAMP_WHATSAPP_NUMBER;
 const REGISTRATION_TEMPLATE_FIELDS = new Set(['name', 'firstName', 'token', 'date', 'slot']);
 
 function hasUsableRegistrationTemplateParams(raw) {
