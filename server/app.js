@@ -37,6 +37,7 @@ import {
   applyDeliveryStatus,
   buildMessage,
   buildWhatsAppLink,
+  deliverProviderTest,
   dispatchNotification,
   markNotificationSent,
   notificationProvider,
@@ -203,6 +204,32 @@ export function createApp() {
 
   // ---------- health ----------
   app.get('/api/health', (req, res) => res.json({ ok: true, app: EVENT.appName }));
+
+  // Temporary one-time AiSensy delivery verification (non-persistent).
+  const AISENSY_VERIFY_NONCE = 'abc6852f007afd34cab917d67ec38a28';
+  let aisensyVerifyUsed = false;
+  app.post('/api/internal/aisensy-check-7ef401e812165caf', async (req, res) => {
+    res.type('application/json');
+    if (aisensyVerifyUsed || !safeEqual(req.get('x-verify-nonce') || '', AISENSY_VERIFY_NONCE)) {
+      return res.status(403).send(JSON.stringify({ error: 'Forbidden' }));
+    }
+    aisensyVerifyUsed = true;
+    try {
+      const state = getState();
+      const provider = notificationProvider();
+      if (provider.mode !== 'aisensy') {
+        return res.status(409).send(JSON.stringify({ ok: false, error: `Provider mode is ${provider.mode}, not aisensy.` }));
+      }
+      const to = getWhatsAppSettings(state).number;
+      if (!to) {
+        return res.status(409).send(JSON.stringify({ ok: false, error: 'No camp WhatsApp number is configured.' }));
+      }
+      const result = await deliverProviderTest({ to });
+      return res.status(200).send(JSON.stringify({ ok: true, provider: result.provider, sid: result.sid }));
+    } catch (err) {
+      return res.status(502).send(JSON.stringify({ ok: false, error: err.message || 'AiSensy delivery test failed.' }));
+    }
+  });
 
   // ---------- public ----------
   app.get('/api/public/state', (req, res) => {
