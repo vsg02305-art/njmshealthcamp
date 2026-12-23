@@ -90,6 +90,8 @@ test('staff test send delivers the four-variable registration template to the co
   assert.equal(payload.notification.to, '+15559564183');
   assert.equal(payload.notification.status, 'sent');
   assert.equal(payload.notification.providerSid, 'test-msg-1');
+  assert.equal(payload.notification.providerResponse.submittedMessageId, 'test-msg-1');
+  assert.equal(payload.notification.providerResponse.httpStatus, 200);
   assert.equal(payload.provider.mode, 'aisensy');
   assert.equal(aisensyCalls.length, 1);
   assert.equal(aisensyCalls[0].destination, '15559564183');
@@ -108,4 +110,21 @@ test('staff test send delivers the four-variable registration template to the co
   assert.equal(outbox.outbox[0].patientId, 'notification-test');
   assert.equal(outbox.outbox[0].to, '+15559564183');
   assert.equal(outbox.outbox[0].status, 'sent');
+
+  const customRes = await fetch(`${base}/api/staff/notifications/test`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ recipient: '9876500099' }),
+  });
+  assert.equal(customRes.status, 200);
+  const customPayload = await customRes.json();
+  assert.equal(customPayload.testRecipient, '+919876500099');
+  assert.equal(customPayload.notification.to, '+919876500099');
+  assert.equal(customPayload.notification.status, 'sent');
+  assert.equal(aisensyCalls.length, 2);
+  assert.equal(aisensyCalls[1].destination, '919876500099');
+  const updatedOutbox = await fetch(`${base}/api/staff/outbox`, {
+    headers: { 'x-staff-token': token },
+  }).then((r) => r.json());
+  assert.equal(updatedOutbox.outbox[0].to, '+919876500099');
 });
