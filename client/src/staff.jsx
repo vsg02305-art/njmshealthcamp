@@ -1542,12 +1542,17 @@ function OutboxLog({ data }) {
   const [retrying, setRetrying] = useState('');
   const [retryError, setRetryError] = useState('');
   const [retryNotice, setRetryNotice] = useState('');
+  const [bulkSending, setBulkSending] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState('');
+  const [confirmBulk, setConfirmBulk] = useState(false);
 
   const provider = (outboxData && outboxData.provider) || data.notificationProvider || null;
   const outbox = (outboxData && outboxData.outbox) || [];
   const rows = outbox.filter(
     (r) => (categoryFilter === 'all' || r.category === categoryFilter) && (statusFilter === 'all' || r.status === statusFilter),
   );
+  const pendingRows = rows.filter((r) => r.status === 'failed' || r.status === 'manual');
+  const canAutoSend = Boolean(provider && provider.configured && !provider.manual);
 
   async function retry(record) {
     setRetrying(record.id);
@@ -1570,6 +1575,53 @@ function OutboxLog({ data }) {
       setRetryError(err.message || 'Retry failed.');
     } finally {
       setRetrying('');
+    }
+  }
+
+  async function retryAllPending() {
+    if (!canAutoSend) {
+      setRetryError('Bulk retry needs an automatic messaging provider.');
+      return;
+    }
+    const ids = pendingRows.map((r) => r.id);
+    if (!ids.length || bulkSending) return;
+    setBulkSending(true);
+    setBulkProgress('');
+    setRetryError('');
+    setRetryNotice('');
+    let processed = 0;
+    let sent = 0;
+    let failed = 0;
+    let manual = 0;
+    let skipped = 0;
+    try {
+      for (let start = 0; start < ids.length; start += 20) {
+        const chunk = ids.slice(start, start + 20);
+        setBulkProgress(`Sending ${Math.min(start + chunk.length, ids.length)} of ${ids.length}…`);
+        const res = await apiRequest('/api/staff/outbox/retry-batch', {
+          method: 'POST',
+          staff: true,
+          body: { ids: chunk },
+        });
+        processed += res.processed || 0;
+        sent += res.sent || 0;
+        failed += res.failed || 0;
+        manual += res.manual || 0;
+        skipped += res.skipped || 0;
+      }
+      const parts = [`${sent} sent`];
+      if (failed) parts.push(`${failed} failed again`);
+      if (manual) parts.push(`${manual} still ready for manual WhatsApp sending`);
+      if (skipped) parts.push(`${skipped} skipped`);
+      setRetryNotice(`Bulk retry finished for ${processed} pending notification(s): ${parts.join(', ')}.`);
+      await refresh();
+    } catch (err) {
+      setRetryError(err.message || 'Bulk retry failed.');
+      await refresh();
+    } finally {
+      setBulkSending(false);
+      setBulkProgress('');
+      setConfirmBulk(false);
     }
   }
 
@@ -1663,6 +1715,55 @@ function OutboxLog({ data }) {
           </div>
         </div>
 
+        <div
+          className="alert alert-info"
+          role="status"
+          style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+        >
+          <div>
+            <strong>Send pending messages from this box.</strong>
+            <div className="small" style={{ marginTop: 4 }}>
+              Retries every Failed and Ready to Send message in the current filter. Sent and Delivered messages are skipped.
+            </div>
+            {!canAutoSend && pendingRows.length > 0 && (
+              <div className="small" style={{ marginTop: 4 }}>
+                Bulk retry needs an automatic messaging provider (currently unavailable).
+              </div>
+            )}
+          </div>
+          <div className="btn-row" style={{ margin: 0 }}>
+            {confirmBulk ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={bulkSending || !canAutoSend}
+                  onClick={retryAllPending}
+                >
+                  {bulkSending ? bulkProgress || 'Sending…' : `Confirm Send ${pendingRows.length}`}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={bulkSending}
+                  onClick={() => setConfirmBulk(false)}
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={bulkSending || !canAutoSend || pendingRows.length === 0}
+                onClick={() => setConfirmBulk(true)}
+              >
+                {bulkSending ? bulkProgress || 'Sending…' : `Send All Pending (${pendingRows.length})`}
+              </button>
+            )}
+          </div>
+        </div>
+
         {loading && !outboxData ? (
           <div className="loading">
             <div className="spinner" aria-hidden="true" />
@@ -1738,17 +1839,17 @@ function OutboxLog({ data }) {
                           <button
                             type="button"
                             className="btn btn-outline btn-xs"
-                            disabled={retrying === r.id}
+                            disabled={bulkSending || retrying === r.id}
                             onClick={() => markSent(r)}
                           >
                             {retrying === r.id ? 'Saving…' : 'Mark Sent'}
                           </button>
                         )}
-                        {r.status === 'failed' && (
+                        {(r.status === 'failed' || (r.status === 'manual' && canAutoSend)) && (
                           <button
                             type="button"
                             className="btn btn-outline btn-xs"
-                            disabled={retrying === r.id}
+                            disabled={bulkSending || retrying === r.id}
                             onClick={() => retry(r)}
                           >
                             {retrying === r.id ? 'Retrying…' : 'Retry'}
