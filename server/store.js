@@ -58,6 +58,7 @@ function normalizeState(raw) {
   next.whatsapp = {
     number: typeof wa.number === 'string' ? wa.number : '',
     autoSend: wa.autoSend !== false,
+    testRecipient: typeof wa.testRecipient === 'string' ? wa.testRecipient : '',
   };
   // New AiSensy sender number: migrate legacy/default saved state once without
   // overwriting a number that staff deliberately chose later.

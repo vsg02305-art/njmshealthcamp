@@ -38,9 +38,30 @@ function hasUsableRegistrationTemplateParams(raw) {
 }
 
 export function notificationTestRecipient() {
+  const saved = normalizeWhatsAppNumber(getWhatsAppSettings(getState()).testRecipient);
+  if (saved.ok && saved.number) return saved.number;
   const configured = env('NOTIFICATION_TEST_RECIPIENT') || DEFAULT_NOTIFICATION_TEST_RECIPIENT;
   const normalized = normalizeWhatsAppNumber(configured);
   return normalized.ok && normalized.number ? normalized.number : DEFAULT_NOTIFICATION_TEST_RECIPIENT;
+}
+
+/** Saves or clears the staff-configured default test recipient. */
+export function setNotificationTestRecipient(recipient) {
+  const state = getState();
+  const current = getWhatsAppSettings(state);
+  const raw = String(recipient ?? '').trim();
+  if (!raw) {
+    state.whatsapp = { ...current, testRecipient: '' };
+    save();
+    return { ok: true, testRecipient: notificationTestRecipient() };
+  }
+  const normalized = normalizeWhatsAppNumber(raw);
+  if (!normalized.ok || !normalized.number) {
+    return { ok: false, error: normalized.error || 'Enter a valid test WhatsApp number.' };
+  }
+  state.whatsapp = { ...current, testRecipient: normalized.number };
+  save();
+  return { ok: true, testRecipient: normalized.number };
 }
 
 const REGISTRATION_MESSAGE_TEMPLATE = `प्रिय {{1}},

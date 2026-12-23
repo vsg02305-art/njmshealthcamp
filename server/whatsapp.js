@@ -40,6 +40,7 @@ export function getWhatsAppSettings(state) {
   return {
     number: typeof cfg.number === 'string' ? cfg.number : '',
     autoSend: cfg.autoSend !== false,
+    testRecipient: typeof cfg.testRecipient === 'string' ? cfg.testRecipient : '',
   };
 }
 

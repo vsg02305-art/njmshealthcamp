@@ -42,6 +42,7 @@ import {
   notificationProvider,
   notificationTestRecipient,
   publicProviderStatus,
+  setNotificationTestRecipient,
   retryNotification,
   retryPendingNotifications,
   sendTestNotification,
@@ -349,7 +350,7 @@ export function createApp() {
     const current = getWhatsAppSettings(state);
     const nextNumber = normalized.number === undefined ? current.number : normalized.number;
     const nextAutoSend = body.autoSend === undefined ? current.autoSend : Boolean(body.autoSend);
-    state.whatsapp = { number: nextNumber, autoSend: nextAutoSend };
+    state.whatsapp = { number: nextNumber, autoSend: nextAutoSend, testRecipient: current.testRecipient };
     save();
     return res.json({
       whatsapp: getWhatsAppSettings(state),
@@ -567,6 +568,18 @@ export function createApp() {
       outbox: state.outbox,
       provider: publicProviderStatus(),
       testRecipient: notificationTestRecipient(),
+      testRecipientSaved: getWhatsAppSettings(state).testRecipient,
+    });
+  });
+
+  app.put('/api/staff/notifications/test-recipient', requireStaff, (req, res) => {
+    const result = setNotificationTestRecipient(req.body && req.body.recipient);
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    const state = getState();
+    return res.json({
+      testRecipient: result.testRecipient,
+      testRecipientSaved: getWhatsAppSettings(state).testRecipient,
+      provider: publicProviderStatus(),
     });
   });
 
