@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   apiDownload,
@@ -1544,8 +1544,10 @@ function OutboxLog({ data }) {
   const [retryNotice, setRetryNotice] = useState('');
   const [bulkSending, setBulkSending] = useState(false);
   const [bulkProgress, setBulkProgress] = useState('');
-  const [confirmBulk, setConfirmBulk] = useState(false);
+  const [confirmBulk, setConfirmBulk] = useState('');
+  const [selectedIds, setSelectedIds] = useState([]);
   const [testingSend, setTestingSend] = useState(false);
+  const selectAllRef = useRef(null);
 
   const provider = (outboxData && outboxData.provider) || data.notificationProvider || null;
   const testRecipient = (outboxData && outboxData.testRecipient) || '+15559564183';
@@ -1554,7 +1556,55 @@ function OutboxLog({ data }) {
     (r) => (categoryFilter === 'all' || r.category === categoryFilter) && (statusFilter === 'all' || r.status === statusFilter),
   );
   const pendingRows = rows.filter((r) => r.status === 'failed' || r.status === 'manual');
+  const pendingRowIds = pendingRows.map((r) => r.id);
+  const selectedSet = new Set(selectedIds);
+  const selectedRows = pendingRows.filter((r) => selectedSet.has(r.id));
+  const allSelectableSelected = pendingRowIds.length > 0 && pendingRowIds.every((id) => selectedSet.has(id));
   const canAutoSend = Boolean(provider && provider.configured && !provider.manual);
+
+  useEffect(() => {
+    const pendingNow = new Set(
+      outbox.filter((r) => r.status === 'failed' || r.status === 'manual').map((r) => r.id),
+    );
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => pendingNow.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [outbox]);
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = selectedRows.length > 0 && !allSelectableSelected;
+    }
+  }, [selectedRows.length, allSelectableSelected]);
+
+  function toggleSelection(id) {
+    if (bulkSending) return;
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }
+
+  function toggleSelectAllPending() {
+    if (bulkSending) return;
+    setSelectedIds((prev) => {
+      if (allSelectableSelected) {
+        const visible = new Set(pendingRowIds);
+        return prev.filter((id) => !visible.has(id));
+      }
+      return [...new Set([...prev, ...pendingRowIds])];
+    });
+  }
+
+  function changeCategoryFilter(value) {
+    setCategoryFilter(value);
+    setSelectedIds([]);
+    setConfirmBulk('');
+  }
+
+  function changeStatusFilter(value) {
+    setStatusFilter(value);
+    setSelectedIds([]);
+    setConfirmBulk('');
+  }
 
   async function retry(record) {
     setRetrying(record.id);
@@ -1580,12 +1630,11 @@ function OutboxLog({ data }) {
     }
   }
 
-  async function retryAllPending() {
+  async function retryPendingBatch(ids) {
     if (!canAutoSend) {
       setRetryError('Bulk retry needs an automatic messaging provider.');
       return;
     }
-    const ids = pendingRows.map((r) => r.id);
     if (!ids.length || bulkSending) return;
     setBulkSending(true);
     setBulkProgress('');
@@ -1616,6 +1665,7 @@ function OutboxLog({ data }) {
       if (manual) parts.push(`${manual} still ready for manual WhatsApp sending`);
       if (skipped) parts.push(`${skipped} skipped`);
       setRetryNotice(`Bulk retry finished for ${processed} pending notification(s): ${parts.join(', ')}.`);
+      setSelectedIds([]);
       await refresh();
     } catch (err) {
       setRetryError(err.message || 'Bulk retry failed.');
@@ -1623,8 +1673,16 @@ function OutboxLog({ data }) {
     } finally {
       setBulkSending(false);
       setBulkProgress('');
-      setConfirmBulk(false);
+      setConfirmBulk('');
     }
+  }
+
+  function confirmBulkSend() {
+    if (confirmBulk === 'selected') {
+      retryPendingBatch(selectedRows.map((r) => r.id));
+      return;
+    }
+    retryPendingBatch(pendingRowIds);
   }
 
   async function sendTestMessage() {
@@ -1723,7 +1781,7 @@ function OutboxLog({ data }) {
           <div className="filter-row">
             <div className="field" style={{ marginBottom: 0 }}>
               <label htmlFor="outbox-category">Category</label>
-              <select id="outbox-category" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+              <select id="outbox-category" value={categoryFilter} onChange={(e) => changeCategoryFilter(e.target.value)}>
                 <option value="all">All categories</option>
                 {OUTBOX_CATEGORIES.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -1734,7 +1792,7 @@ function OutboxLog({ data }) {
             </div>
             <div className="field" style={{ marginBottom: 0 }}>
               <label htmlFor="outbox-status">Status</label>
-              <select id="outbox-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <select id="outbox-status" value={statusFilter} onChange={(e) => changeStatusFilter(e.target.value)}>
                 <option value="all">All statuses</option>
                 <option value="manual">Ready to Send (WhatsApp link)</option>
                 <option value="sent">Sent</option>
@@ -1751,9 +1809,13 @@ function OutboxLog({ data }) {
           style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
         >
           <div>
-            <strong>Send pending messages from this box.</strong>
+            <strong>Select pending messages to retry or send all pending messages.</strong>
             <div className="small" style={{ marginTop: 4 }}>
-              Retries every Failed and Ready to Send message in the current filter. Sent and Delivered messages are skipped.
+              Tick individual recipients and choose <b>Send Selected</b>, or use <b>Send All Pending</b> for every Failed and
+              Ready to Send message in the current filter. Sent and Delivered messages are skipped.
+            </div>
+            <div className="small" style={{ marginTop: 4 }}>
+              Selected: <strong>{selectedRows.length}</strong> of {pendingRows.length} pending in current filter
             </div>
             {!canAutoSend && pendingRows.length > 0 && (
               <div className="small" style={{ marginTop: 4 }}>
@@ -1775,29 +1837,43 @@ function OutboxLog({ data }) {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={bulkSending || !canAutoSend}
-                  onClick={retryAllPending}
+                  disabled={bulkSending || !canAutoSend || (confirmBulk === 'selected' && selectedRows.length === 0)}
+                  onClick={confirmBulkSend}
                 >
-                  {bulkSending ? bulkProgress || 'Sending…' : `Confirm Send ${pendingRows.length}`}
+                  {bulkSending
+                    ? bulkProgress || 'Sending…'
+                    : confirmBulk === 'selected'
+                      ? `Confirm Send ${selectedRows.length} Selected`
+                      : `Confirm Send ${pendingRows.length} Pending`}
                 </button>
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
                   disabled={bulkSending}
-                  onClick={() => setConfirmBulk(false)}
+                  onClick={() => setConfirmBulk('')}
                 >
                   Cancel
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                disabled={bulkSending || !canAutoSend || pendingRows.length === 0}
-                onClick={() => setConfirmBulk(true)}
-              >
-                {bulkSending ? bulkProgress || 'Sending…' : `Send All Pending (${pendingRows.length})`}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={bulkSending || !canAutoSend || selectedRows.length === 0}
+                  onClick={() => setConfirmBulk('selected')}
+                >
+                  {bulkSending ? bulkProgress || 'Sending…' : `Send Selected (${selectedRows.length})`}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={bulkSending || !canAutoSend || pendingRows.length === 0}
+                  onClick={() => setConfirmBulk('all')}
+                >
+                  {bulkSending ? bulkProgress || 'Sending…' : `Send All Pending (${pendingRows.length})`}
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -1821,6 +1897,16 @@ function OutboxLog({ data }) {
             <table className="staff-table">
               <thead>
                 <tr>
+                  <th className="outbox-select-cell">
+                    <input
+                      ref={selectAllRef}
+                      type="checkbox"
+                      aria-label="Select all pending messages in current filter"
+                      checked={allSelectableSelected}
+                      disabled={bulkSending || pendingRowIds.length === 0}
+                      onChange={toggleSelectAllPending}
+                    />
+                  </th>
                   <th>Recipient Phone</th>
                   <th>Token / Patient</th>
                   <th>Category</th>
@@ -1834,13 +1920,26 @@ function OutboxLog({ data }) {
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="muted center">
+                    <td colSpan={9} className="muted center">
                       No notification messages {outbox.length ? 'match the selected filters' : 'have been logged yet'}.
                     </td>
                   </tr>
                 )}
                 {rows.map((r) => (
-                  <tr key={r.id}>
+                  <tr key={r.id} className={selectedSet.has(r.id) ? 'outbox-row-selected' : undefined}>
+                    <td className="outbox-select-cell">
+                      {r.status === 'failed' || r.status === 'manual' ? (
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${r.categoryLabel || r.category} message for token ${r.token} (${r.to})`}
+                          checked={selectedSet.has(r.id)}
+                          disabled={bulkSending}
+                          onChange={() => toggleSelection(r.id)}
+                        />
+                      ) : (
+                        <span className="small muted">—</span>
+                      )}
+                    </td>
                     <td className="nowrap">{r.to}</td>
                     <td className="nowrap">
                       #{r.token} · {r.patientName}
