@@ -2,6 +2,8 @@
 
 The app can send camp WhatsApp messages automatically through AiSensy API campaigns.
 
+To use Meta WhatsApp Cloud API or Twilio instead, set `WHATSAPP_PROVIDER=meta` or `WHATSAPP_PROVIDER=twilio` and follow [docs/whatsapp-provider-setup.md](./whatsapp-provider-setup.md). Existing AiSensy variables can stay saved; they are ignored while another provider is selected.
+
 ## 1. Add Settings values
 
 Open the app branch in AppJet and go to **Settings → Environment variables**:

@@ -609,11 +609,13 @@ function ControlConsole({ data, perform, busy }) {
           </div>
         </form>
         <p className="small muted" style={{ marginTop: 12 }}>
-          Automatic delivery requires WhatsApp API credentials in Settings → Environment variables:{' '}
-          <code>WHATSAPP_CLOUD_TOKEN</code> and <code>WHATSAPP_PHONE_NUMBER_ID</code> (Meta WhatsApp Cloud API), or{' '}
-          <code>TWILIO_ACCOUNT_SID</code>, <code>TWILIO_AUTH_TOKEN</code> and optionally <code>TWILIO_WHATSAPP_FROM</code>. Until
-          credentials are added, registrations still succeed and staff can send the one-tap wa.me link from Notification
-          Outbox.
+          Automatic delivery requires WhatsApp API credentials in Settings → Environment variables. To switch off AiSensy,
+          set <code>WHATSAPP_PROVIDER</code> to <code>meta</code> or <code>twilio</code>. For Meta use{' '}
+          <code>WHATSAPP_CLOUD_TOKEN</code>, <code>WHATSAPP_PHONE_NUMBER_ID</code>, and an approved template name such as{' '}
+          <code>WHATSAPP_CLOUD_REGISTRATION_TEMPLATE_NAME</code>; for Twilio use <code>TWILIO_ACCOUNT_SID</code>,{' '}
+          <code>TWILIO_AUTH_TOKEN</code>, and <code>TWILIO_WHATSAPP_FROM</code>. Set{' '}
+          <code>NOTIFICATION_TEST_RECIPIENT</code> to a different personal number for test messages. Until credentials are
+          added, registrations still succeed and staff can send the one-tap wa.me link from Notification Outbox.
         </p>
       </div>
 
