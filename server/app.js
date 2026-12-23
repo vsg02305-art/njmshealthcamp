@@ -149,6 +149,7 @@ function notificationPayload(notification) {
     link: notification.link || null,
     body: notification.body || null,
     provider: notification.provider || null,
+    providerSid: notification.providerSid || null,
   };
 }
 
