@@ -518,6 +518,37 @@ function expandAisensyTemplateParams(raw, fields) {
   );
 }
 
+function aiSensyResponseSummary(data, httpStatus) {
+  const source = data && typeof data === 'object' ? data : {};
+  const detail = source.data && typeof source.data === 'object' ? source.data : {};
+  const pick = (value, max = 240) => {
+    if (value === undefined || value === null) return null;
+    const text = typeof value === 'string' ? value : String(value);
+    return text ? text.slice(0, max) : null;
+  };
+  const submitted =
+    source.submitted_message_id ||
+    source.messageId ||
+    source.id ||
+    detail.messageId ||
+    detail.id ||
+    detail._id ||
+    null;
+  return {
+    httpStatus,
+    success: source.success === undefined ? null : String(source.success),
+    submittedMessageId: pick(submitted),
+    name: pick(source.name, 80),
+    errorCode: source.errorCode === undefined || source.errorCode === null ? null : String(source.errorCode).slice(0, 40),
+    message: pick(
+      source.message ||
+        source.errorMessage ||
+        (typeof source.error === 'string' ? source.error : source.error?.message),
+    ),
+    aisTraceId: pick(source.aisTraceId, 120),
+  };
+}
+
 async function sendViaAiSensy({ provider, record }) {
   const campaignName = provider.campaignNames[record.category] || provider.campaignName;
   if (!campaignName) {
@@ -543,6 +574,7 @@ async function sendViaAiSensy({ provider, record }) {
     signal: AbortSignal.timeout(8000),
   });
   const data = await res.json().catch(() => ({}));
+  const providerResponse = aiSensyResponseSummary(data, res.status);
   const successFlag = String(data.success ?? '').toLowerCase();
   if (
     !res.ok ||
@@ -552,33 +584,30 @@ async function sendViaAiSensy({ provider, record }) {
     data.status === 'error'
   ) {
     const message = data.message || data.error?.message || data.error;
-    throw new Error(
+    const error = new Error(
       typeof message === 'string' && message ? message : `AiSensy responded with ${res.status}`,
     );
+    error.providerResponse = providerResponse;
+    throw error;
   }
-  const sid =
-    data.submitted_message_id ||
-    data.messageId ||
-    data.id ||
-    (data.data && (data.data.messageId || data.data.id || data.data._id)) ||
-    null;
-  return { sid };
+  const sid = providerResponse.submittedMessageId;
+  return { sid, providerResponse };
 }
 
 async function deliver(provider, record) {
   if (provider.mode === 'meta') {
     const result = await sendViaMeta({ provider, record });
-    return result.sid || null;
+    return { sid: result.sid || null, providerResponse: null };
   }
   if (provider.mode === 'aisensy') {
     const result = await sendViaAiSensy({ provider, record });
-    return result.sid || null;
+    return { sid: result.sid || null, providerResponse: result.providerResponse || null };
   }
   if (provider.mode === 'twilio') {
     const result = await sendViaTwilio({ provider, channel: record.channel, to: record.to, body: record.body });
-    return result.sid || null;
+    return { sid: result.sid || null, providerResponse: null };
   }
-  return null;
+  return { sid: null, providerResponse: null };
 }
 
 /**
@@ -614,6 +643,7 @@ export async function dispatchNotification(patient, category, { body, to } = {})
     status: 'manual',
     error: null,
     providerSid: null,
+    providerResponse: null,
     createdAt: new Date().toISOString(),
     attempts: 0,
   };
@@ -632,22 +662,36 @@ export async function dispatchNotification(patient, category, { body, to } = {})
   } else {
     record.attempts = 1;
     record.status = 'sent';
+    record.providerResponse = null;
     try {
-      record.providerSid = await deliver(provider, record);
+      const delivery = await deliver(provider, record);
+      record.providerSid = delivery.sid || null;
+      record.providerResponse = delivery.providerResponse || null;
       record.status = 'sent';
       record.error = null;
     } catch (err) {
       record.status = 'failed';
       record.error = err.message || 'Dispatch failed';
+      record.providerResponse = err.providerResponse || null;
     }
   }
   save();
   return record;
 }
 
-/** Sends a sample registration confirmation to the configured staff test recipient. */
-export async function sendTestNotification() {
-  const recipient = notificationTestRecipient();
+/** Sends a sample registration confirmation to the configured staff test recipient or a custom WhatsApp number. */
+export async function sendTestNotification(recipientOverride) {
+  let recipient = notificationTestRecipient();
+  const rawRecipient = String(recipientOverride || '').trim();
+  if (rawRecipient) {
+    const normalized = normalizeWhatsAppNumber(rawRecipient);
+    if (!normalized.ok || !normalized.number) {
+      const error = new Error(normalized.error || 'Enter a valid test WhatsApp number.');
+      error.status = 400;
+      throw error;
+    }
+    recipient = normalized.number;
+  }
   const patient = {
     id: 'notification-test',
     token: 'TEST',
@@ -678,14 +722,17 @@ export async function retryNotification(id) {
           : null;
   } else {
     record.attempts = (record.attempts || 0) + 1;
+    record.providerResponse = null;
     try {
-      const sid = await deliver(provider, record);
+      const delivery = await deliver(provider, record);
       record.status = 'sent';
-      record.providerSid = sid || record.providerSid;
+      record.providerSid = delivery.sid || record.providerSid;
+      record.providerResponse = delivery.providerResponse || null;
       record.error = null;
     } catch (err) {
       record.status = 'failed';
       record.error = err.message || 'Dispatch failed';
+      record.providerResponse = err.providerResponse || null;
     }
   }
   record.updatedAt = new Date().toISOString();

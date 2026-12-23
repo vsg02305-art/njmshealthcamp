@@ -572,14 +572,15 @@ export function createApp() {
 
   app.post('/api/staff/notifications/test', requireStaff, async (req, res) => {
     try {
-      const notification = await sendTestNotification();
+      const requestedRecipient = req.body && req.body.recipient;
+      const notification = await sendTestNotification(requestedRecipient);
       return res.json({
         notification,
-        testRecipient: notificationTestRecipient(),
+        testRecipient: notification.to || notificationTestRecipient(),
         provider: publicProviderStatus(),
       });
     } catch (err) {
-      return res.status(500).json({ error: err.message || 'Unable to send test notification.' });
+      return res.status(err.status || 500).json({ error: err.message || 'Unable to send test notification.' });
     }
   });
 
