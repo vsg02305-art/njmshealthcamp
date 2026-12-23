@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { getState, save } from './store.js';
-import { getWhatsAppSettings } from './whatsapp.js';
+import { getWhatsAppSettings, normalizeWhatsAppNumber } from './whatsapp.js';
 import { EVENT, SLOTS } from './constants.js';
 import { patientSpecialtiesLabel, patientSpecialtiesDoctor } from './domain.js';
 
@@ -11,6 +11,37 @@ const AISENSY_DEFAULT_TEMPLATE_PARAMS = {
   turn_approaching: '{firstName},{token},{specialty}',
   turn_called: '{firstName},{token},{specialty}',
 };
+
+const DEFAULT_NOTIFICATION_TEST_RECIPIENT = '+15559564183';
+const REGISTRATION_TEMPLATE_FIELDS = new Set(['name', 'firstName', 'token', 'date', 'slot']);
+
+function hasUsableRegistrationTemplateParams(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return false;
+  let values;
+  if (text.startsWith('[')) {
+    try {
+      values = JSON.parse(text);
+    } catch {
+      return false;
+    }
+  } else {
+    values = text.split(',');
+  }
+  if (!Array.isArray(values)) return false;
+  const names = values.map((value) => String(value).trim().replace(/^\{|\}$/g, ''));
+  return (
+    names.length === 4 &&
+    new Set(names).size === 4 &&
+    names.every((name) => REGISTRATION_TEMPLATE_FIELDS.has(name))
+  );
+}
+
+export function notificationTestRecipient() {
+  const configured = env('NOTIFICATION_TEST_RECIPIENT') || DEFAULT_NOTIFICATION_TEST_RECIPIENT;
+  const normalized = normalizeWhatsAppNumber(configured);
+  return normalized.ok && normalized.number ? normalized.number : DEFAULT_NOTIFICATION_TEST_RECIPIENT;
+}
 
 const REGISTRATION_MESSAGE_TEMPLATE = `प्रिय {{1}},
 
@@ -107,16 +138,16 @@ export function notificationProvider() {
 
   if (aiKey && aiHasCampaign) {
     const sharedTemplateParams = env('AISENSY_TEMPLATE_PARAMS');
+    const registrationTemplateOverride = env('AISENSY_REGISTRATION_TEMPLATE_PARAMS');
     const campaignNames = {
       registration_confirmation: aiRegistrationCampaign,
       turn_approaching: aiApproachingCampaign,
       turn_called: aiCalledCampaign,
     };
     const templateParams = {
-      registration_confirmation:
-        env('AISENSY_REGISTRATION_TEMPLATE_PARAMS') ||
-        sharedTemplateParams ||
-        AISENSY_DEFAULT_TEMPLATE_PARAMS.registration_confirmation,
+      registration_confirmation: hasUsableRegistrationTemplateParams(registrationTemplateOverride)
+        ? registrationTemplateOverride
+        : AISENSY_DEFAULT_TEMPLATE_PARAMS.registration_confirmation,
       turn_approaching:
         env('AISENSY_TURN_APPROACHING_TEMPLATE_PARAMS') ||
         sharedTemplateParams ||
@@ -511,6 +542,21 @@ export async function dispatchNotification(patient, category, { body, to } = {})
   }
   save();
   return record;
+}
+
+/** Sends a sample registration confirmation to the configured staff test recipient. */
+export async function sendTestNotification() {
+  const recipient = notificationTestRecipient();
+  const patient = {
+    id: 'notification-test',
+    token: 'TEST',
+    name: 'Test Patient',
+    slotId: SLOTS[0]?.id || 'S1',
+    specialty: 'ent',
+    specialties: ['ent'],
+    phone: recipient,
+  };
+  return dispatchNotification(patient, 'registration_confirmation', { to: recipient });
 }
 
 export async function retryNotification(id) {

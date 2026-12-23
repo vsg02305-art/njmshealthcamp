@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'njms-notification-test-'));
+process.env.DATA_DIR = dataDir;
+process.env.STAFF_PASSCODE = 'test-staff-pass';
+process.env.AISENSY_API_KEY = 'test-aisensy-key';
+process.env.AISENSY_REGISTRATION_CAMPAIGN_NAME = 'Camp Registration';
+// Deliberately stale legacy order that used to be copied into Settings.
+process.env.AISENSY_REGISTRATION_TEMPLATE_PARAMS = '{firstName},{token},{event},{slot},{specialty},{date},{venue}';
+delete process.env.NOTIFICATION_TEST_RECIPIENT;
+delete process.env.AISENSY_CAMPAIGN_NAME;
+delete process.env.AISENSY_TEMPLATE_PARAMS;
+delete process.env.WHATSAPP_CLOUD_TOKEN;
+delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+delete process.env.TWILIO_ACCOUNT_SID;
+delete process.env.TWILIO_AUTH_TOKEN;
+delete process.env.TWILIO_FROM_NUMBER;
+delete process.env.TWILIO_WHATSAPP_FROM;
+
+const { notificationProvider, notificationTestRecipient } = await import('../server/notifications.js');
+const { EVENT, SLOTS } = await import('../server/constants.js');
+const { createApp } = await import('../server/app.js');
+
+test('stale registration template override is ignored and the test recipient is configured', () => {
+  const provider = notificationProvider();
+  assert.equal(provider.mode, 'aisensy');
+  assert.equal(provider.templateParams.registration_confirmation, '{name},{token},{date},{slot}');
+  assert.equal(notificationTestRecipient(), '+15559564183');
+});
+
+test('staff test send delivers the four-variable registration template to the configured number', async (t) => {
+  const app = createApp();
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '0.0.0.0', () => resolve(s));
+  });
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const loginRes = await fetch(`${base}/api/staff/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ passcode: 'test-staff-pass' }),
+  });
+  assert.equal(loginRes.status, 200);
+  const { token } = await loginRes.json();
+  const auth = { 'Content-Type': 'application/json', 'x-staff-token': token };
+
+  const saveRes = await fetch(`${base}/api/staff/whatsapp`, {
+    method: 'PUT',
+    headers: auth,
+    body: JSON.stringify({ number: '9021998667', autoSend: true }),
+  });
+  assert.equal(saveRes.status, 200);
+
+  const aisensyCalls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes('backend.aisensy.com/campaign/t1/api/v2')) {
+      aisensyCalls.push(JSON.parse(options.body));
+      return new Response(JSON.stringify({ result: true, message: 'Message sent successfully', messageId: 'test-msg-1' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return originalFetch(url, options);
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const unauthorized = await fetch(`${base}/api/staff/notifications/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(unauthorized.status, 401);
+
+  const res = await fetch(`${base}/api/staff/notifications/test`, {
+    method: 'POST',
+    headers: auth,
+    body: '{}',
+  });
+  assert.equal(res.status, 200);
+  const payload = await res.json();
+  assert.equal(payload.testRecipient, '+15559564183');
+  assert.equal(payload.notification.to, '+15559564183');
+  assert.equal(payload.notification.status, 'sent');
+  assert.equal(payload.notification.providerSid, 'test-msg-1');
+  assert.equal(payload.provider.mode, 'aisensy');
+  assert.equal(aisensyCalls.length, 1);
+  assert.equal(aisensyCalls[0].destination, '15559564183');
+  assert.equal(aisensyCalls[0].campaignName, 'Camp Registration');
+  assert.deepEqual(aisensyCalls[0].templateParams, [
+    'Test Patient',
+    'TEST',
+    EVENT.date,
+    SLOTS[0].label,
+  ]);
+
+  const outbox = await fetch(`${base}/api/staff/outbox`, {
+    headers: { 'x-staff-token': token },
+  }).then((r) => r.json());
+  assert.equal(outbox.testRecipient, '+15559564183');
+  assert.equal(outbox.outbox[0].patientId, 'notification-test');
+  assert.equal(outbox.outbox[0].to, '+15559564183');
+  assert.equal(outbox.outbox[0].status, 'sent');
+});

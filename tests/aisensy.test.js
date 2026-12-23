@@ -97,10 +97,10 @@ test('registration sends automatically through an AiSensy API campaign', async (
   assert.equal(aisensyCalls[0].userName, 'AiSensy Patient');
   assert.equal(aisensyCalls[0].source, 'NJMS Arogya Health Camp 2026');
   assert.equal(aisensyCalls[0].templateParams.length, 4);
-  assert.equal(aisensyCalls[0].templateParams[0], 'AiSensy');
+  assert.equal(aisensyCalls[0].templateParams[0], 'AiSensy Patient');
   assert.equal(aisensyCalls[0].templateParams[1], String(registered.registration.token));
   assert.ok(aisensyCalls[0].templateParams[2].length > 0);
-  assert.equal(aisensyCalls[0].templateParams[3], 'NJMS Arogya Health Camp 2026');
+  assert.ok(aisensyCalls[0].templateParams[3].length > 0);
 
   const bootstrap = await fetch(`${base}/api/public/bootstrap`).then((res) => res.json());
   assert.equal(bootstrap.notificationProvider.mode, 'aisensy');

@@ -1545,8 +1545,10 @@ function OutboxLog({ data }) {
   const [bulkSending, setBulkSending] = useState(false);
   const [bulkProgress, setBulkProgress] = useState('');
   const [confirmBulk, setConfirmBulk] = useState(false);
+  const [testingSend, setTestingSend] = useState(false);
 
   const provider = (outboxData && outboxData.provider) || data.notificationProvider || null;
+  const testRecipient = (outboxData && outboxData.testRecipient) || '+15559564183';
   const outbox = (outboxData && outboxData.outbox) || [];
   const rows = outbox.filter(
     (r) => (categoryFilter === 'all' || r.category === categoryFilter) && (statusFilter === 'all' || r.status === statusFilter),
@@ -1622,6 +1624,34 @@ function OutboxLog({ data }) {
       setBulkSending(false);
       setBulkProgress('');
       setConfirmBulk(false);
+    }
+  }
+
+  async function sendTestMessage() {
+    if (testingSend) return;
+    setTestingSend(true);
+    setRetryError('');
+    setRetryNotice('');
+    try {
+      const res = await apiRequest('/api/staff/notifications/test', {
+        method: 'POST',
+        staff: true,
+        body: {},
+      });
+      const n = res.notification || {};
+      const recipient = res.testRecipient || testRecipient;
+      if (n.status === 'failed') {
+        setRetryError(`Test message to ${recipient} failed: ${n.error || 'provider error'}.`);
+      } else if (n.status === 'manual') {
+        setRetryNotice(`Test message to ${recipient} is ready for manual sending in the outbox.`);
+      } else {
+        setRetryNotice(`Test message sent to ${recipient} — status ${n.status}.`);
+      }
+      await refresh();
+    } catch (err) {
+      setRetryError(err.message || 'Unable to send test message.');
+    } finally {
+      setTestingSend(false);
     }
   }
 
@@ -1732,6 +1762,14 @@ function OutboxLog({ data }) {
             )}
           </div>
           <div className="btn-row" style={{ margin: 0 }}>
+            <button
+              type="button"
+              className="btn btn-gold btn-sm"
+              disabled={testingSend || bulkSending}
+              onClick={sendTestMessage}
+            >
+              {testingSend ? 'Sending test…' : `Send Test Message (${testRecipient})`}
+            </button>
             {confirmBulk ? (
               <>
                 <button

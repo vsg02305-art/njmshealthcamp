@@ -40,9 +40,11 @@ import {
   dispatchNotification,
   markNotificationSent,
   notificationProvider,
+  notificationTestRecipient,
   publicProviderStatus,
   retryNotification,
   retryPendingNotifications,
+  sendTestNotification,
 } from './notifications.js';
 import { buildTemplateCsv, importCsv } from './csv.js';
 import { buildRosterPdf, buildRosterXlsx, rosterRows } from './export.js';
@@ -563,7 +565,21 @@ export function createApp() {
     res.json({
       outbox: state.outbox,
       provider: publicProviderStatus(),
+      testRecipient: notificationTestRecipient(),
     });
+  });
+
+  app.post('/api/staff/notifications/test', requireStaff, async (req, res) => {
+    try {
+      const notification = await sendTestNotification();
+      return res.json({
+        notification,
+        testRecipient: notificationTestRecipient(),
+        provider: publicProviderStatus(),
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err.message || 'Unable to send test notification.' });
+    }
   });
 
   app.post('/api/staff/outbox/retry-batch', requireStaff, async (req, res) => {
