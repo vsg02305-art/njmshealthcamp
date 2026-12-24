@@ -13,7 +13,6 @@ delete process.env.TWILIO_FROM_NUMBER;
 delete process.env.TWILIO_WHATSAPP_FROM;
 delete process.env.WHATSAPP_CLOUD_TOKEN;
 delete process.env.WHATSAPP_PHONE_NUMBER_ID;
-delete process.env.AISENSY_API_KEY;
 
 const { registerPatient } = await import('../server/domain.js');
 const { getState, resetStoreForTests } = await import('../server/store.js');

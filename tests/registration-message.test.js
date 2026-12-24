@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'njms-reg-message-'));
 process.env.DATA_DIR = dataDir;
-process.env.WHATSAPP_PROVIDER = 'wa_link';
+delete process.env.WHATSAPP_PROVIDER;
 delete process.env.WHATSAPP_CLOUD_TOKEN;
 delete process.env.WHATSAPP_PHONE_NUMBER_ID;
 delete process.env.TWILIO_ACCOUNT_SID;
@@ -18,7 +18,7 @@ const { notificationProvider, buildMessage } = await import('../server/notificat
 
 test('registration uses the four-variable Hindi template by default', () => {
   const provider = notificationProvider();
-  assert.equal(provider.mode, 'wa_link');
+  assert.equal(provider.preferredMode, 'auto');
 
   const message = buildMessage(
     {

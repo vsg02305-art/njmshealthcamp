@@ -13,10 +13,6 @@ process.env.WHATSAPP_PHONE_NUMBER_ID = '1234567890';
 process.env.WHATSAPP_TEMPLATE_LANGUAGE = 'hi';
 process.env.WHATSAPP_CLOUD_REGISTRATION_TEMPLATE_NAME = 'njms_registration_confirmation';
 process.env.NOTIFICATION_TEST_RECIPIENT = '9876500999';
-delete process.env.TWILIO_ACCOUNT_SID;
-delete process.env.TWILIO_AUTH_TOKEN;
-delete process.env.TWILIO_FROM_NUMBER;
-delete process.env.TWILIO_WHATSAPP_FROM;
 
 const { notificationProvider, publicProviderStatus } = await import('../server/notifications.js');
 const { EVENT, SLOTS } = await import('../server/constants.js');

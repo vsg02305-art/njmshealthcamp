@@ -60,8 +60,8 @@ function normalizeState(raw) {
     autoSend: wa.autoSend !== false,
     testRecipient: typeof wa.testRecipient === 'string' ? wa.testRecipient : '',
   };
-  // New AiSensy sender number: migrate legacy/default saved state once without
-  // overwriting a number that staff deliberately chose later.
+  // Default sender number migration: migrate legacy/default saved state once
+  // without overwriting a number that staff deliberately chose later.
   if (storedVersion < 2 || next.whatsapp.number === LEGACY_CAMP_WHATSAPP_NUMBER) {
     if (!next.whatsapp.number || next.whatsapp.number === LEGACY_CAMP_WHATSAPP_NUMBER) {
       next.whatsapp.number = DEFAULT_CAMP_WHATSAPP_NUMBER;
