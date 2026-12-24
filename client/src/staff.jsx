@@ -609,8 +609,8 @@ function ControlConsole({ data, perform, busy }) {
           </div>
         </form>
         <p className="small muted" style={{ marginTop: 12 }}>
-          Automatic delivery requires WhatsApp API credentials in Settings → Environment variables. To switch off AiSensy,
-          set <code>WHATSAPP_PROVIDER</code> to <code>meta</code> or <code>twilio</code>. For Meta use{' '}
+          Automatic delivery requires WhatsApp API credentials in Settings → Environment variables. Set{' '}
+          <code>WHATSAPP_PROVIDER</code> to <code>meta</code> or <code>twilio</code>. For Meta use{' '}
           <code>WHATSAPP_CLOUD_TOKEN</code>, <code>WHATSAPP_PHONE_NUMBER_ID</code>, and an approved template name such as{' '}
           <code>WHATSAPP_CLOUD_REGISTRATION_TEMPLATE_NAME</code>; for Twilio use <code>TWILIO_ACCOUNT_SID</code>,{' '}
           <code>TWILIO_AUTH_TOKEN</code>, and <code>TWILIO_WHATSAPP_FROM</code>. Set{' '}
@@ -1835,22 +1835,16 @@ function OutboxLog({ data }) {
       });
       const n = res.notification || {};
       const recipient = res.testRecipient || n.to || testRecipient;
-      const providerId = (n.providerResponse && n.providerResponse.submittedMessageId) || n.providerSid;
-      const providerDetail = [
-        n.providerResponse && n.providerResponse.message,
-        n.providerResponse && n.providerResponse.aisTraceId ? `trace ${n.providerResponse.aisTraceId}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ');
+      const providerId = n.providerSid;
       if (n.status === 'failed') {
         setRetryError(
-          `Test message to ${recipient} failed: ${n.error || 'provider error'}${providerDetail ? ` (${providerDetail})` : ''}.`,
+          `Test message to ${recipient} failed: ${n.error || 'provider error'}.`,
         );
       } else if (n.status === 'manual') {
         setRetryNotice(`Test message to ${recipient} is ready for manual sending in the outbox.`);
       } else {
         setRetryNotice(
-          `Test message accepted for ${recipient}${providerId ? ` — provider ID ${providerId}` : ''}. Delivery is confirmed in the AiSensy campaign report.`,
+          `Test message accepted for ${recipient}${providerId ? ` — provider ID ${providerId}` : ''}. Check your provider delivery report to confirm delivery.`,
         );
       }
       await refresh();
@@ -2216,9 +2210,6 @@ function OutboxLog({ data }) {
                         <div className="small muted" style={{ marginTop: 4 }}>
                           Provider ID: {r.providerSid}
                         </div>
-                      ) : null}
-                      {r.providerResponse && r.providerResponse.aisTraceId ? (
-                        <div className="small muted">AiSensy trace: {r.providerResponse.aisTraceId}</div>
                       ) : null}
                     </td>
                     <td className="nowrap">{formatDateTime(r.createdAt)}</td>

@@ -1,18 +1,17 @@
 # WhatsApp provider options (send from a phone number)
 
-The app supports three automatic WhatsApp paths plus a free manual link fallback. Set
+The app supports two automatic WhatsApp paths plus a free manual link fallback. Set
 `WHATSAPP_PROVIDER` in **Settings → Environment Variables** to choose one explicitly.
 
 | `WHATSAPP_PROVIDER` | Provider | Sender number | Cost / approval |
 | --- | --- | --- | --- |
 | `meta` | Meta WhatsApp Cloud API | The WhatsApp Business phone number linked to `WHATSAPP_PHONE_NUMBER_ID` | Meta Cloud API pricing; requires WhatsApp Business number + approved template for automatic first-contact messages |
 | `twilio` | Twilio WhatsApp / SMS | `TWILIO_WHATSAPP_FROM` (Twilio number or sandbox), otherwise the staff-configured camp number | Paid Twilio account; sandbox number is easiest for testing |
-| `aisensy` | AiSensy API campaigns | Campaign sender configured in AiSensy | Existing setup |
 | `wa_link` | No API (manual) | Staff opens a one-tap `wa.me` link on any WhatsApp phone | Free |
 
-When `WHATSAPP_PROVIDER` is unset/`auto`, priority is Meta → AiSensy → Twilio → manual `wa.me`.
+When `WHATSAPP_PROVIDER` is unset/`auto`, priority is Meta → Twilio → manual `wa.me`.
 If you explicitly select a provider but its credentials are missing, the app uses `wa.me`
-links and shows a setup warning; it does not silently fall back to AiSensy.
+links and shows a setup warning; it does not silently fall back to another API provider.
 
 Environment values apply after the next deployment. Never paste secrets into chat or source code.
 

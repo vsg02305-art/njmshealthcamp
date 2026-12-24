@@ -7,13 +7,8 @@ import path from 'node:path';
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'njms-notification-test-'));
 process.env.DATA_DIR = dataDir;
 process.env.STAFF_PASSCODE = 'test-staff-pass';
-process.env.AISENSY_API_KEY = 'test-aisensy-key';
-process.env.AISENSY_REGISTRATION_CAMPAIGN_NAME = 'Camp Registration';
-// Deliberately stale legacy order that used to be copied into Settings.
-process.env.AISENSY_REGISTRATION_TEMPLATE_PARAMS = '{firstName},{token},{event},{slot},{specialty},{date},{venue}';
+process.env.WHATSAPP_PROVIDER = 'wa_link';
 delete process.env.NOTIFICATION_TEST_RECIPIENT;
-delete process.env.AISENSY_CAMPAIGN_NAME;
-delete process.env.AISENSY_TEMPLATE_PARAMS;
 delete process.env.WHATSAPP_CLOUD_TOKEN;
 delete process.env.WHATSAPP_PHONE_NUMBER_ID;
 delete process.env.TWILIO_ACCOUNT_SID;
@@ -25,14 +20,13 @@ const { notificationProvider, notificationTestRecipient } = await import('../ser
 const { EVENT, SLOTS } = await import('../server/constants.js');
 const { createApp } = await import('../server/app.js');
 
-test('stale registration template override is ignored and the test recipient is configured', () => {
+test('test recipient defaults to the configured camp number in manual mode', () => {
   const provider = notificationProvider();
-  assert.equal(provider.mode, 'aisensy');
-  assert.equal(provider.templateParams.registration_confirmation, '{name},{token},{date},{slot}');
+  assert.equal(provider.mode, 'wa_link');
   assert.equal(notificationTestRecipient(), '+15559564183');
 });
 
-test('staff test send delivers the four-variable registration template to the configured number', async (t) => {
+test('staff test send queues the four-variable registration template as a wa.me message', async (t) => {
   const app = createApp();
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '0.0.0.0', () => resolve(s));
@@ -56,22 +50,6 @@ test('staff test send delivers the four-variable registration template to the co
   });
   assert.equal(saveRes.status, 200);
 
-  const aisensyCalls = [];
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (url, options) => {
-    if (String(url).includes('backend.aisensy.com/campaign/t1/api/v2')) {
-      aisensyCalls.push(JSON.parse(options.body));
-      return new Response(JSON.stringify({ result: true, message: 'Message sent successfully', messageId: 'test-msg-1' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-    return originalFetch(url, options);
-  };
-  t.after(() => {
-    globalThis.fetch = originalFetch;
-  });
-
   const unauthorized = await fetch(`${base}/api/staff/notifications/test`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -88,20 +66,35 @@ test('staff test send delivers the four-variable registration template to the co
   const payload = await res.json();
   assert.equal(payload.testRecipient, '+15559564183');
   assert.equal(payload.notification.to, '+15559564183');
-  assert.equal(payload.notification.status, 'sent');
-  assert.equal(payload.notification.providerSid, 'test-msg-1');
-  assert.equal(payload.notification.providerResponse.submittedMessageId, 'test-msg-1');
-  assert.equal(payload.notification.providerResponse.httpStatus, 200);
-  assert.equal(payload.provider.mode, 'aisensy');
-  assert.equal(aisensyCalls.length, 1);
-  assert.equal(aisensyCalls[0].destination, '15559564183');
-  assert.equal(aisensyCalls[0].campaignName, 'Camp Registration');
-  assert.deepEqual(aisensyCalls[0].templateParams, [
-    'Test Patient',
-    'TEST',
-    EVENT.date,
-    SLOTS[0].label,
-  ]);
+  assert.equal(payload.notification.status, 'manual');
+  assert.equal(payload.notification.provider, 'wa_link');
+  assert.equal(payload.provider.mode, 'wa_link');
+  assert.match(payload.notification.link, /^https:\/\/wa\.me\/15559564183\?text=/);
+
+  const expectedMessage = [
+    'प्रिय Test Patient,',
+    '',
+    'नागपुर जिला माहेश्वरी सभा आरोग्य हेल्थ कैंप के लिए पंजीकरण करने हेतु आपका धन्यवाद।',
+    '',
+    'आपके पंजीकरण का विवरण निम्नानुसार है:',
+    '',
+    'पंजीकरण क्रमांक: TEST',
+    `दिनांक: ${EVENT.date}`,
+    `समय स्लॉट: ${SLOTS[0].label}`,
+    'स्थान: https://share.google/M9wrJBntiDWykITBZ',
+    '',
+    'कैंप के सुचारू संचालन एवं प्रतीक्षा समय को कम करने के लिए आपसे अनुरोध है कि कृपया निर्धारित समय स्लॉट के अनुसार ही कैंप स्थल पर पहुंचें।',
+    '',
+    'यदि आपको अपने समय स्लॉट में किसी प्रकार का परिवर्तन करना हो, तो कृपया नीचे दिए गए नंबर पर संपर्क करें:',
+    '',
+    'वरुण गांधी – 9975768995',
+    '',
+    'आपके सहयोग के लिए धन्यवाद।',
+    '',
+    'सादर,',
+    'नागपुर जिला माहेश्वरी सभा',
+  ].join('\n');
+  assert.equal(payload.notification.body, expectedMessage);
 
   const outbox = await fetch(`${base}/api/staff/outbox`, {
     headers: { 'x-staff-token': token },
@@ -109,7 +102,7 @@ test('staff test send delivers the four-variable registration template to the co
   assert.equal(outbox.testRecipient, '+15559564183');
   assert.equal(outbox.outbox[0].patientId, 'notification-test');
   assert.equal(outbox.outbox[0].to, '+15559564183');
-  assert.equal(outbox.outbox[0].status, 'sent');
+  assert.equal(outbox.outbox[0].status, 'manual');
 
   const unauthorizedSave = await fetch(`${base}/api/staff/notifications/test-recipient`, {
     method: 'PUT',
@@ -159,9 +152,7 @@ test('staff test send delivers the four-variable registration template to the co
   const savedTest = await savedTestRes.json();
   assert.equal(savedTest.testRecipient, '+919876500099');
   assert.equal(savedTest.notification.to, '+919876500099');
-  assert.equal(savedTest.notification.status, 'sent');
-  assert.equal(aisensyCalls.length, 2);
-  assert.equal(aisensyCalls[1].destination, '919876500099');
+  assert.equal(savedTest.notification.status, 'manual');
 
   const customRes = await fetch(`${base}/api/staff/notifications/test`, {
     method: 'POST',
@@ -172,9 +163,7 @@ test('staff test send delivers the four-variable registration template to the co
   const customPayload = await customRes.json();
   assert.equal(customPayload.testRecipient, '+919876500088');
   assert.equal(customPayload.notification.to, '+919876500088');
-  assert.equal(customPayload.notification.status, 'sent');
-  assert.equal(aisensyCalls.length, 3);
-  assert.equal(aisensyCalls[2].destination, '919876500088');
+  assert.equal(customPayload.notification.status, 'manual');
   const updatedOutbox = await fetch(`${base}/api/staff/outbox`, {
     headers: { 'x-staff-token': token },
   }).then((r) => r.json());

@@ -7,9 +7,6 @@ import path from 'node:path';
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'njms-free-batch-'));
 process.env.DATA_DIR = dataDir;
 process.env.WHATSAPP_PROVIDER = 'wa_link';
-delete process.env.AISENSY_API_KEY;
-delete process.env.AISENSY_CAMPAIGN_NAME;
-delete process.env.AISENSY_REGISTRATION_CAMPAIGN_NAME;
 delete process.env.TWILIO_ACCOUNT_SID;
 delete process.env.TWILIO_AUTH_TOKEN;
 delete process.env.TWILIO_WHATSAPP_FROM;
@@ -67,7 +64,7 @@ test('markNotificationSent moves manual and failed rows to sent and clears error
     body: 'Test body',
     link: 'https://wa.me/919876543211?text=Test%20body',
     status: 'failed',
-    error: 'AiSensy rejected the message',
+    error: 'Provider rejected the message',
     createdAt: new Date().toISOString(),
   });
   save();

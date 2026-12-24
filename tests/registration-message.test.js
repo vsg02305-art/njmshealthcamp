@@ -6,10 +6,7 @@ import path from 'node:path';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'njms-reg-message-'));
 process.env.DATA_DIR = dataDir;
-process.env.AISENSY_API_KEY = 'test-aisensy-key';
-process.env.AISENSY_REGISTRATION_CAMPAIGN_NAME = 'Camp Registration';
-delete process.env.AISENSY_TEMPLATE_PARAMS;
-delete process.env.AISENSY_REGISTRATION_TEMPLATE_PARAMS;
+process.env.WHATSAPP_PROVIDER = 'wa_link';
 delete process.env.WHATSAPP_CLOUD_TOKEN;
 delete process.env.WHATSAPP_PHONE_NUMBER_ID;
 delete process.env.TWILIO_ACCOUNT_SID;
@@ -21,8 +18,7 @@ const { notificationProvider, buildMessage } = await import('../server/notificat
 
 test('registration uses the four-variable Hindi template by default', () => {
   const provider = notificationProvider();
-  assert.equal(provider.mode, 'aisensy');
-  assert.equal(provider.templateParams.registration_confirmation, '{name},{token},{date},{slot}');
+  assert.equal(provider.mode, 'wa_link');
 
   const message = buildMessage(
     {

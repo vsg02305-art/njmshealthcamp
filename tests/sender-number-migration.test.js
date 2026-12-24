@@ -46,7 +46,7 @@ function writeLegacyState(dir, whatsappNumber, patientId = 'patient-keep-1') {
 
 const { initializeStore, getState } = await import('../server/store.js');
 
-test('legacy saved sender number migrates to the new AiSensy number while preserving registrations', async () => {
+test('legacy saved sender number migrates to the default camp number while preserving registrations', async () => {
   const dir = tempDir('njms-sender-migration-local-');
   process.env.DATA_DIR = dir;
   const legacy = writeLegacyState(dir, '+919021998667');

@@ -13,9 +13,6 @@ process.env.WHATSAPP_PHONE_NUMBER_ID = '1234567890';
 process.env.WHATSAPP_TEMPLATE_LANGUAGE = 'hi';
 process.env.WHATSAPP_CLOUD_REGISTRATION_TEMPLATE_NAME = 'njms_registration_confirmation';
 process.env.NOTIFICATION_TEST_RECIPIENT = '9876500999';
-// AiSensy credentials remain present to prove the explicit provider override wins.
-process.env.AISENSY_API_KEY = 'test-aisensy-key';
-process.env.AISENSY_CAMPAIGN_NAME = 'Ignored AiSensy Campaign';
 delete process.env.TWILIO_ACCOUNT_SID;
 delete process.env.TWILIO_AUTH_TOKEN;
 delete process.env.TWILIO_FROM_NUMBER;
@@ -25,7 +22,7 @@ const { notificationProvider, publicProviderStatus } = await import('../server/n
 const { EVENT, SLOTS } = await import('../server/constants.js');
 const { createApp } = await import('../server/app.js');
 
-test('explicit WHATSAPP_PROVIDER=meta overrides configured AiSensy credentials', () => {
+test('explicit WHATSAPP_PROVIDER=meta selects the Meta Cloud API provider', () => {
   const provider = notificationProvider();
   assert.equal(provider.mode, 'meta');
   assert.equal(provider.preferredMode, 'meta');
@@ -40,7 +37,6 @@ test('explicit WHATSAPP_PROVIDER=meta overrides configured AiSensy credentials',
   assert.equal(status.label, 'WhatsApp Cloud API (Meta)');
   assert.deepEqual(status.requiredEnv, ['WHATSAPP_CLOUD_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID']);
   assert.ok(!JSON.stringify(status).includes('test-meta-token'));
-  assert.ok(!JSON.stringify(status).includes('test-aisensy-key'));
 });
 
 test('registration sends an approved Meta template to the recipient number', async (t) => {
