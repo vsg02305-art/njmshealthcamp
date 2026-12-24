@@ -6,7 +6,6 @@ import path from 'node:path';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'njms-free-batch-'));
 process.env.DATA_DIR = dataDir;
-process.env.WHATSAPP_PROVIDER = 'wa_link';
 delete process.env.TWILIO_ACCOUNT_SID;
 delete process.env.TWILIO_AUTH_TOKEN;
 delete process.env.TWILIO_WHATSAPP_FROM;
