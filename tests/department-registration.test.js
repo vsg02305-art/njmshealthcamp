@@ -35,6 +35,9 @@ test('staff can stop and reopen department registration and closed departments a
   const { token } = await login.json();
   const staffHeaders = { 'Content-Type': 'application/json', 'x-staff-token': token };
 
+  const initialBoot = await (await fetch(`${base}/api/public/bootstrap`)).json();
+  assert.equal(initialBoot.state.closedSpecialties, null);
+
   const stopSkin = await fetch(`${base}/api/staff/state`, {
     method: 'PUT',
     headers: staffHeaders,
@@ -48,6 +51,7 @@ test('staff can stop and reopen department registration and closed departments a
   const boot = await fetch(`${base}/api/public/bootstrap`);
   assert.equal(boot.status, 200);
   const bootData = await boot.json();
+  assert.deepEqual(bootData.state.closedSpecialties, ['skin']);
   assert.deepEqual(
     bootData.specialties.map((sp) => sp.id),
     ['ent', 'pulmo'],
@@ -117,6 +121,7 @@ test('staff can stop and reopen department registration and closed departments a
 
   const bootAfterReopen = await fetch(`${base}/api/public/bootstrap`);
   const reopenedData = await bootAfterReopen.json();
+  assert.equal(reopenedData.state.closedSpecialties, null);
   assert.deepEqual(
     reopenedData.specialties.map((sp) => sp.id),
     ['ent', 'skin', 'pulmo'],

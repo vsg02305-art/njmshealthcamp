@@ -102,8 +102,13 @@ function requireStaff(req, res, next) {
 function campBootstrap(state) {
   const { slots, allSlotsFull } = slotAvailability(state);
   const provider = publicProviderStatus();
+  const closedSpecialties = normalizeClosedSpecialties(state.closedSpecialties);
   return {
-    state: { publicView: state.publicView, registrationOpen: state.registrationOpen },
+    state: {
+      publicView: state.publicView,
+      registrationOpen: state.registrationOpen,
+      closedSpecialties: closedSpecialties.length ? closedSpecialties : null,
+    },
     event: EVENT,
     slots,
     specialties: availableSpecialties(state),
