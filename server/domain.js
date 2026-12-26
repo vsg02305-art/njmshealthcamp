@@ -12,6 +12,24 @@ export function specialtyById(id) {
   return SPECIALTIES.find((s) => s.id === normalizeSpecialty(id)) || null;
 }
 
+export function normalizeClosedSpecialties(value) {
+  const list = Array.isArray(value) ? value : [];
+  const ids = list
+    .map((id) => normalizeSpecialty(id))
+    .filter((id) => SPECIALTIES.some((sp) => sp.id === id));
+  return [...new Set(ids)];
+}
+
+export function availableSpecialties(state) {
+  const closed = new Set(normalizeClosedSpecialties(state && state.closedSpecialties));
+  return SPECIALTIES.filter((sp) => !closed.has(sp.id));
+}
+
+export function closedSpecialtiesForSelection(state, ids = []) {
+  const closed = new Set(normalizeClosedSpecialties(state && state.closedSpecialties));
+  return [...new Set((Array.isArray(ids) ? ids : []).map((id) => normalizeSpecialty(id)))].filter((id) => closed.has(id));
+}
+
 export function slotLabel(id) {
   const slot = slotById(id);
   return slot ? slot.label : '—';
@@ -431,6 +449,16 @@ export function registerPatient(state, payload, { source = 'online', allowOverfl
     });
   }
   const data = validation.value;
+
+  const closedSelection = closedSpecialtiesForSelection(state, data.specialties);
+  if (closedSelection.length) {
+    const labels = closedSelection.map((id) => specialtyLabel(id)).join(', ');
+    const message = `Registration is closed for: ${labels}. Please choose another department.`;
+    return fail(400, 'department_closed', message, {
+      errors: [{ field: 'specialty', message }],
+      errorsByField: { specialty: message },
+    });
+  }
 
   const slot = slotById(data.slotId);
   const taken = slotOccupied(state, data.slotId);

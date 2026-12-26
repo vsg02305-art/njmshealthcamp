@@ -1,6 +1,7 @@
 import { SLOTS } from './constants.js';
 import { save } from './store.js';
 import {
+  closedSpecialtiesForSelection,
   createPatientRecord,
   slotAvailability,
   slotCapacity,
@@ -120,6 +121,10 @@ export function importCsv(state, csvText) {
     const rowErrors = validation.errors.map((e) => e.message);
 
     if (validation.value) {
+      const closedSelection = closedSpecialtiesForSelection(state, validation.value.specialties);
+      if (closedSelection.length) {
+        rowErrors.push('Registration is closed for the selected department(s).');
+      }
       const slot = SLOTS.find((s) => s.id === validation.value.slotId);
       if (occupied[slot.id] >= capacities[slot.id]) {
         rowErrors.push(`Slot ${slot.index} (${slot.label}) has reached its ${capacities[slot.id]}-seat capacity.`);

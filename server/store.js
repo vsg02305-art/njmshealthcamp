@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createPostgresBackend } from './persistence.js';
+import { SPECIALTIES } from './constants.js';
+
+const SPECIALTY_IDS = new Set(SPECIALTIES.map((item) => item.id));
 import { DEFAULT_CAMP_WHATSAPP_NUMBER, LEGACY_CAMP_WHATSAPP_NUMBER } from './whatsapp.js';
 
 const BACKUP_INTERVAL_MS = 30 * 60 * 1000;

@@ -22,6 +22,8 @@ import {
   deletePatient,
   findExistingByPhone,
   finishPatient,
+  availableSpecialties,
+  normalizeClosedSpecialties,
   normalizeSpecialty,
   patientHasSpecialty,
   registrationPayload,
@@ -104,7 +106,7 @@ function campBootstrap(state) {
     state: { publicView: state.publicView, registrationOpen: state.registrationOpen },
     event: EVENT,
     slots,
-    specialties: SPECIALTIES,
+    specialties: availableSpecialties(state),
     allSlotsFull,
     totalCapacity: totalCapacity(state),
     notificationProvider: provider,
@@ -119,7 +121,12 @@ function campBootstrap(state) {
 
 function staffOverview(state) {
   return {
-    state: { publicView: state.publicView, registrationOpen: state.registrationOpen, updatedAt: state.updatedAt },
+    state: {
+      publicView: state.publicView,
+      registrationOpen: state.registrationOpen,
+      closedSpecialties: normalizeClosedSpecialties(state.closedSpecialties),
+      updatedAt: state.updatedAt,
+    },
     publicViewLabels: PUBLIC_VIEW_LABELS,
     publicStatus: buildPublicStatus(state),
     specialties: SPECIALTIES,
@@ -373,6 +380,19 @@ export function createApp() {
         return res.status(400).json({ error: 'registrationOpen must be true or false.' });
       }
       state.registrationOpen = body.registrationOpen;
+    }
+    if (body.closedSpecialties !== undefined) {
+      if (!Array.isArray(body.closedSpecialties)) {
+        return res.status(400).json({ error: 'closedSpecialties must be an array of department ids.' });
+      }
+      const requested = body.closedSpecialties.map((id) => normalizeSpecialty(id));
+      const invalid = requested.filter((id) => !SPECIALTIES.some((item) => item.id === id));
+      if (invalid.length) {
+        return res.status(400).json({
+          error: `closedSpecialties contains unknown department id(s): ${invalid.join(', ')}.`,
+        });
+      }
+      state.closedSpecialties = normalizeClosedSpecialties(requested);
     }
     save();
     return res.json(staffOverview(state));
