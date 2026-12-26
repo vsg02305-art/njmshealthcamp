@@ -32,6 +32,7 @@ function defaults() {
     version: 2,
     publicView: 'registration',
     registrationOpen: true,
+    closedSpecialties: [],
     slotCapacities: {},
     tokenSeq: 0,
     patients: [],
@@ -54,6 +55,10 @@ function normalizeState(raw) {
   const next = { ...defaults(), ...parsed };
   if (!Array.isArray(next.patients)) next.patients = [];
   if (!Array.isArray(next.outbox)) next.outbox = [];
+  if (!Array.isArray(next.closedSpecialties)) next.closedSpecialties = [];
+  next.closedSpecialties = [...new Set(next.closedSpecialties.map((id) => String(id || '').trim().toLowerCase()))].filter((id) =>
+    SPECIALTY_IDS.has(id),
+  );
   const wa = next.whatsapp && typeof next.whatsapp === 'object' ? next.whatsapp : {};
   next.whatsapp = {
     number: typeof wa.number === 'string' ? wa.number : '',
