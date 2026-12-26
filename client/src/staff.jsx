@@ -304,6 +304,7 @@ function ControlConsole({ data, perform, busy }) {
     Object.fromEntries(data.slots.map((s) => [s.id, String(s.capacity)])),
   );
   const [capNotice, setCapNotice] = useState(null);
+  const [deptNotice, setDeptNotice] = useState(null);
   const [savingCap, setSavingCap] = useState(false);
   const [waNumber, setWaNumber] = useState((data.whatsapp && data.whatsapp.number) || '');
   const [waAutoSend, setWaAutoSend] = useState(!data.whatsapp || data.whatsapp.autoSend !== false);
@@ -368,6 +369,32 @@ function ControlConsole({ data, perform, busy }) {
       setWaNotice({
         type: 'error',
         text: (res.error && res.error.message) || 'Unable to save WhatsApp settings.',
+      });
+    }
+  }
+
+  async function toggleDepartment(sp, closed) {
+    setDeptNotice(null);
+    const current = Array.isArray(state.closedSpecialties) ? state.closedSpecialties : [];
+    const next = closed ? current.filter((id) => id !== sp.id) : [...current, sp.id];
+    const res = await perform(() =>
+      apiRequest('/api/staff/state', {
+        method: 'PUT',
+        staff: true,
+        body: { closedSpecialties: next },
+      }),
+    );
+    if (res.ok) {
+      setDeptNotice({
+        type: 'success',
+        text: closed
+          ? `${sp.formLabel} registration is now OPEN. It will appear again on the public registration page.`
+          : `${sp.formLabel} registration is now STOPPED. It is hidden from the public registration page and new registrations for it are rejected.`,
+      });
+    } else {
+      setDeptNotice({
+        type: 'error',
+        text: (res.error && res.error.message) || 'Unable to update department registration availability.',
       });
     }
   }
@@ -456,6 +483,55 @@ function ControlConsole({ data, perform, busy }) {
               </>
             )}
           </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <h3>Department Registration Availability</h3>
+        <p className="small muted">
+          Stop registration for a category or department to hide it from the public registration page. Closed departments
+          stay visible in the admin panel so they can be reopened at any time.
+        </p>
+        {deptNotice && (
+          <div className={`alert ${deptNotice.type === 'error' ? 'alert-error' : 'alert-success'}`} role="status">
+            {deptNotice.text}
+          </div>
+        )}
+        <div style={{ display: 'grid', gap: 10 }}>
+          {(data.specialties || []).map((sp) => {
+            const closed = (state.closedSpecialties || []).includes(sp.id);
+            return (
+              <div
+                key={sp.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                  padding: '10px 12px',
+                  border: '1px solid var(--line)',
+                  borderRadius: 10,
+                }}
+              >
+                <div style={{ minWidth: 180 }}>
+                  <strong>{sp.formLabel}</strong>
+                  <div className="small muted">{sp.doctor}</div>
+                  <div className="small" style={{ color: closed ? 'var(--err)' : 'var(--ok)', fontWeight: 600 }}>
+                    {closed ? 'Registration stopped' : 'Registration open'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${closed ? 'btn-primary' : 'btn-outline'}`}
+                  disabled={busy}
+                  onClick={() => toggleDepartment(sp, closed)}
+                >
+                  {closed ? 'Start Registration' : 'Stop Registration'}
+                </button>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -1137,6 +1213,9 @@ function WalkInForm({ data, perform, busy }) {
   }
 
   const selectedSlot = slots.find((s) => s.id === form.slotId) || null;
+  const openSpecialties = (data.specialties || []).filter(
+    (sp) => !(data.state.closedSpecialties || []).includes(sp.id),
+  );
 
   return (
     <>
@@ -1221,7 +1300,10 @@ function WalkInForm({ data, perform, busy }) {
                 Preferred Specialty / Department (select one or more)<span className="req"> *</span>
               </label>
               <div id="wi-specialty" className="check-grid" role="group" aria-label="Preferred Specialty / Department">
-                {specialties.map((sp) => {
+                {openSpecialties.length === 0 && (
+                  <span className="small muted">No departments are accepting registration right now.</span>
+                )}
+                {openSpecialties.map((sp) => {
                   const checked = form.specialties.includes(sp.id);
                   return (
                     <label key={sp.id} className={`check-chip${checked ? ' checked' : ''}`}>

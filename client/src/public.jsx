@@ -379,6 +379,15 @@ export function RegistrationPage() {
   }, [slots, selectedSlot, boot]);
 
   useEffect(() => {
+    if (!boot) return;
+    const openIds = new Set((boot.specialties || []).map((sp) => sp.id));
+    setForm((f) => {
+      const available = f.specialties.filter((id) => openIds.has(id));
+      return available.length === f.specialties.length ? f : { ...f, specialties: available };
+    });
+  }, [boot]);
+
+  useEffect(() => {
     if (!specialtyOpen) return undefined;
     function handlePointerDown(event) {
       if (specialtyBoxRef.current && !specialtyBoxRef.current.contains(event.target)) setSpecialtyOpen(false);
@@ -401,7 +410,8 @@ export function RegistrationPage() {
   const { event, state, specialties, allSlotsFull, totalCapacity } = boot;
   const registrationOpen = state.registrationOpen;
   const booked = slots.reduce((sum, s) => sum + s.taken, 0);
-  const formActive = registrationOpen && !allSlotsFull;
+  const openSpecialties = specialties || [];
+  const formActive = registrationOpen && !allSlotsFull && openSpecialties.length > 0;
 
   function bind(key) {
     return (e) => {
@@ -654,7 +664,12 @@ export function RegistrationPage() {
                         aria-label="Preferred Specialty / Department"
                       >
                         <div className="multi-select-options">
-                          {specialties.map((sp) => {
+                          {openSpecialties.length === 0 && (
+                            <p className="small muted" style={{ margin: 0 }}>
+                              No departments are accepting registration right now. Please check back soon.
+                            </p>
+                          )}
+                          {openSpecialties.map((sp) => {
                             const checked = form.specialties.includes(sp.id);
                             return (
                               <label key={sp.id} className={`multi-select-option${checked ? ' checked' : ''}`}>
