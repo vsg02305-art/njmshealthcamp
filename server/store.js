@@ -66,7 +66,10 @@ function normalizeState(raw) {
   if (!Array.isArray(next.patients)) next.patients = [];
   if (!Array.isArray(next.outbox)) next.outbox = [];
   next.campCompleted = next.campCompleted === true;
-  if (next.campCompleted) next.registrationOpen = false;
+  if (next.campCompleted) {
+    next.registrationOpen = false;
+    next.publicView = 'closed';
+  }
   const rawConcurrent = Number(next.maxConcurrentInProgress);
   next.maxConcurrentInProgress = Number.isFinite(rawConcurrent)
     ? Math.min(MAX_CONCURRENT_IN_PROGRESS, Math.max(MIN_CONCURRENT_IN_PROGRESS, Math.round(rawConcurrent)))

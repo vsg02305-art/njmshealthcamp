@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { apiRequest, formatDateTime, formatTime, usePolling } from './api.js';
 import { LoadingBlock } from './public.jsx';
 
@@ -125,15 +125,11 @@ export default function CoordinatorDashboardPage() {
   };
 
   if (loading && !data) {
-    return (
-      <DashboardChrome event={null}>
-        <section className="section">
-          <div className="container" style={{ maxWidth: 820 }}>
-            <LoadingBlock label="Loading live coordinator dashboard…" />
-          </div>
-        </section>
-      </DashboardChrome>
-    );
+    return <LoadingBlock label="Loading camp status…" />;
+  }
+
+  if (data?.state?.campCompleted) {
+    return <Navigate to="/closed" replace />;
   }
 
   if (error && !data) {

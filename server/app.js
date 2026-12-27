@@ -407,6 +407,7 @@ export function createApp() {
   app.put('/api/staff/state', requireStaff, (req, res) => {
     const state = getState();
     const body = req.body || {};
+    const wasCampCompleted = Boolean(state.campCompleted);
     if (body.publicView !== undefined) {
       if (!PUBLIC_VIEWS.includes(body.publicView)) {
         return res.status(400).json({ error: `publicView must be one of: ${PUBLIC_VIEWS.join(', ')}` });
@@ -424,7 +425,12 @@ export function createApp() {
         return res.status(400).json({ error: 'campCompleted must be true or false.' });
       }
       state.campCompleted = body.campCompleted;
-      if (body.campCompleted) state.registrationOpen = false;
+      if (body.campCompleted) {
+        state.registrationOpen = false;
+        state.publicView = 'closed';
+      } else if (wasCampCompleted && state.publicView === 'closed' && body.publicView === undefined) {
+        state.publicView = 'registration';
+      }
     }
     if (body.maxConcurrentInProgress !== undefined) {
       const raw = body.maxConcurrentInProgress;
