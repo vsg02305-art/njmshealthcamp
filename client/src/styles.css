@@ -1686,6 +1686,26 @@ textarea {
   gap: 12px;
 }
 
+.queue-console-search {
+  flex: 1 1 320px;
+  max-width: 420px;
+}
+
+.staff-queue-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.staff-queue-search-row input[type='search'] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.staff-queue-search-row .btn {
+  flex: 0 0 auto;
+}
+
 .queue-export-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2265,6 +2285,10 @@ textarea {
   .queue-head-actions .field {
     width: 100%;
     min-width: 0 !important;
+  }
+
+  .queue-head-actions .queue-console-search {
+    max-width: none;
   }
 
   .queue-export-actions {

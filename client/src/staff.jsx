@@ -13,6 +13,7 @@ import {
   usePolling,
 } from './api.js';
 import SpecialtyMultiSelect from './SpecialtyMultiSelect.jsx';
+import { filterStaffQueuePatients } from './queueSearch.js';
 
 const TABS = [
   { id: 'control', label: 'Camp Control' },
@@ -803,6 +804,7 @@ function ControlConsole({ data, perform, busy }) {
 
 function QueueConsole({ data, perform, busy }) {
   const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
   const [notice, setNotice] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
@@ -815,19 +817,28 @@ function QueueConsole({ data, perform, busy }) {
   const statusLabels = data.statusLabels || {};
   const slots = data.slots || [];
 
+  const specialtyFiltered = useMemo(() => {
+    if (filter === 'all') return patients;
+    return patients.filter(
+      (p) => p.specialty === filter || (Array.isArray(p.specialties) && p.specialties.includes(filter)),
+    );
+  }, [patients, filter]);
+
   const filtered = useMemo(() => {
-    const list =
-      filter === 'all'
-        ? patients
-        : patients.filter(
-            (p) => p.specialty === filter || (Array.isArray(p.specialties) && p.specialties.includes(filter)),
-          );
+    const matched = filterStaffQueuePatients(specialtyFiltered, search, {
+      specialties,
+      slots,
+      sourceLabels,
+      statusLabels,
+    });
     const order = { 'in-progress': 0, waiting: 1, absent: 2, completed: 3 };
-    return [...list].sort((a, b) => {
+    return [...matched].sort((a, b) => {
       const d = (order[a.status] ?? 9) - (order[b.status] ?? 9);
       return d !== 0 ? d : a.token - b.token;
     });
-  }, [patients, filter]);
+  }, [specialtyFiltered, search, specialties, slots, sourceLabels, statusLabels]);
+
+  const hasActiveFilters = filter !== 'all' || search.trim().length > 0;
 
   function specialtyShort(id) {
     const sp = specialties.find((s) => s.id === id);
@@ -872,7 +883,7 @@ function QueueConsole({ data, perform, busy }) {
       );
       setNotice({
         type: 'success',
-        text: `Exported ${filtered.length} patient record${filtered.length === 1 ? '' : 's'} to ${filename} (${format === 'pdf' ? 'PDF' : 'Excel'}).`,
+        text: `Exported ${specialtyFiltered.length} patient record${specialtyFiltered.length === 1 ? '' : 's'} to ${filename} (${format === 'pdf' ? 'PDF' : 'Excel'}).`,
       });
     } catch (err) {
       setNotice({ type: 'error', text: (err && err.message) || 'Export failed. Please try again.' });
@@ -1036,10 +1047,38 @@ function QueueConsole({ data, perform, busy }) {
           <div>
             <h3>Patient Queue</h3>
             <p className="small muted" style={{ margin: 0 }}>
-              {filtered.length} patient{filtered.length === 1 ? '' : 's'} shown · auto-refresh every 5 seconds
+              {hasActiveFilters
+                ? `${filtered.length} of ${patients.length} patient${patients.length === 1 ? '' : 's'} shown`
+                : `${filtered.length} patient${filtered.length === 1 ? '' : 's'} shown`}{' '}
+              · auto-refresh every 5 seconds
             </p>
           </div>
           <div className="queue-head-actions">
+            <div className="field queue-console-search" style={{ marginBottom: 0, minWidth: 240 }}>
+              <label htmlFor="staff-queue-search">Search Patient Queue</label>
+              <div className="staff-queue-search-row" role="search">
+                <input
+                  id="staff-queue-search"
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Token #, name, phone, specialty or status"
+                  aria-label="Search patient queue"
+                  autoComplete="off"
+                  inputMode="search"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => setSearch('')}
+                    aria-label="Clear patient queue search"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
             <div className="field" style={{ marginBottom: 0, minWidth: 240 }}>
               <label htmlFor="queue-specialty-filter">Specialty Filter</label>
               <select id="queue-specialty-filter" value={filter} onChange={(e) => setFilter(e.target.value)}>
@@ -1110,7 +1149,9 @@ function QueueConsole({ data, perform, busy }) {
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={10} className="muted center">
-                    No patients in this queue yet.
+                    {patients.length === 0
+                      ? 'No patients in this queue yet.'
+                      : 'No patients match this search and specialty filter.'}
                   </td>
                 </tr>
               )}

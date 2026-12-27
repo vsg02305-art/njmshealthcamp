@@ -24,3 +24,85 @@ export function filterQueuePatients(patients, rawQuery) {
     return masked.includes(query) || masked.replace(/\s+/g, '').includes(compactQuery);
   });
 }
+
+function normalizeTokenDigits(value) {
+  return String(value ?? '').trim().replace(/^0+(?=\d)/, '');
+}
+
+function normalizePhoneDigits(value) {
+  return normalizeQueueSearch(value).replace(/\D+/g, '');
+}
+
+function buildStaffSearchText(patient, { specialtyById, slots, sourceLabels, statusLabels }) {
+  const specialtyIds =
+    Array.isArray(patient?.specialties) && patient.specialties.length
+      ? patient.specialties
+      : [patient?.specialty];
+  const specialtyText = specialtyIds
+    .filter(Boolean)
+    .flatMap((id) => {
+      const specialty = specialtyById.get(id);
+      return [id, specialty?.short, specialty?.department, specialty?.doctor];
+    });
+  const slot = slots.find((item) => item.id === patient?.slotId);
+
+  return [
+    patient?.token != null ? `#${patient.token}` : '',
+    patient?.token,
+    patient?.name,
+    patient?.phone,
+    normalizePhoneDigits(patient?.phone),
+    patient?.symptoms,
+    patient?.address,
+    patient?.slotId,
+    slot?.label,
+    patient?.slotLabel,
+    patient?.specialty,
+    ...specialtyText,
+    patient?.status,
+    statusLabels?.[patient?.status],
+    patient?.source,
+    sourceLabels?.[patient?.source],
+  ]
+    .filter((item) => item !== undefined && item !== null && item !== '')
+    .map((item) => normalizeQueueSearch(item))
+    .join(' ');
+}
+
+export function filterStaffQueuePatients(patients, rawQuery, options = {}) {
+  const list = Array.isArray(patients) ? patients : [];
+  const query = normalizeQueueSearch(rawQuery);
+  if (!query) return list;
+
+  const { specialties = [], slots = [], sourceLabels = {}, statusLabels = {} } = options || {};
+  const specialtyById = new Map((Array.isArray(specialties) ? specialties : []).map((sp) => [sp.id, sp]));
+
+  const explicitToken = /^#|^token\b/i.test(query);
+  const tokenQuery = query.replace(/^token\s*/i, '').replace(/^#/, '').trim();
+  if (explicitToken) {
+    if (!/^\d+$/.test(tokenQuery)) return [];
+    const expectedToken = normalizeTokenDigits(tokenQuery);
+    return list.filter((patient) => normalizeTokenDigits(patient?.token) === expectedToken);
+  }
+
+  if (/^\d+$/.test(query)) {
+    const expectedToken = normalizeTokenDigits(query);
+    const shortTokenQuery = query.length <= 4;
+    return list.filter((patient) => {
+      if (normalizeTokenDigits(patient?.token) === expectedToken) return true;
+      if (shortTokenQuery) return false;
+      return normalizePhoneDigits(patient?.phone).includes(query);
+    });
+  }
+
+  const compactQuery = query.replace(/\s+/g, '');
+  return list.filter((patient) => {
+    const text = buildStaffSearchText(patient, {
+      specialtyById,
+      slots: Array.isArray(slots) ? slots : [],
+      sourceLabels,
+      statusLabels,
+    });
+    return text.includes(query) || text.replace(/\s+/g, '').includes(compactQuery);
+  });
+}
