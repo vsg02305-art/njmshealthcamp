@@ -127,7 +127,7 @@ test('Staff campCompleted toggle stops registration and public API reports compl
   assert.equal(publicStatus.total, 2);
   assert.equal(publicStatus.completed, 1);
 
-  const closedRegistration = await fetch(`${base}/api/register`, {
+  const closedRegistration = await fetch(`${base}/api/public/registrations`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({}),
