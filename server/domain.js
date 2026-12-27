@@ -773,15 +773,15 @@ export function callNextForSpecialty(state, specialtyInput) {
   if (!specialtyId) return fail(400, 'invalid_specialty', 'Choose a valid specialty to call the next patient.');
   const sp = specialtyById(specialtyId);
   const activePatients = state.patients
-    .filter((p) => specializesIn(p, specialtyId) && p.status === 'in-progress')
+    .filter((p) => p.status === 'in-progress')
     .sort((a, b) => Number(a.token) - Number(b.token));
   const maxConcurrent = normalizeMaxConcurrentInProgress(state.maxConcurrentInProgress);
   if (activePatients.length >= maxConcurrent) {
     const active = activePatients[0];
     const message =
       maxConcurrent === 1
-        ? `Token #${active.token} is still in consultation for ${sp.short}. Mark it completed or absent before calling the next patient.`
-        : `${maxConcurrent} consultations are already in progress for ${sp.short} (Tokens ${activePatients
+        ? `Token #${active.token} is still in consultation. Mark it completed or absent before calling the next patient.`
+        : `${maxConcurrent} consultations are already in progress (Tokens ${activePatients
             .map((p) => `#${p.token}`)
             .join(', ')}). Mark one completed or absent before calling the next patient.`;
     return fail(409, 'consultation_in_progress', message, {
@@ -818,32 +818,18 @@ export function callSpecificPatient(state, patientId, { ignoreExisting = false }
   const primaryId = selectedIds[0] || patient.specialty;
   const sp = specialtyById(primaryId) || { short: patient.specialty };
   const maxConcurrent = normalizeMaxConcurrentInProgress(state.maxConcurrentInProgress);
-  const specialtyIds = selectedIds.length ? selectedIds : [primaryId];
   const activePatients = state.patients
-    .filter(
-      (p) =>
-        p.id !== patient.id &&
-        p.status === 'in-progress' &&
-        specialtyIds.some((id) => patientHasSpecialty(p, id)),
-    )
+    .filter((p) => p.id !== patient.id && p.status === 'in-progress')
     .sort((a, b) => Number(a.token) - Number(b.token));
-  let blockingActive = null;
-  let blockingSpecialty = null;
-  for (const id of specialtyIds) {
-    const activeForSpecialty = activePatients.filter((p) => patientHasSpecialty(p, id));
-    if (activeForSpecialty.length >= maxConcurrent) {
-      blockingActive = activeForSpecialty[0];
-      blockingSpecialty = specialtyById(id) || { short: patientShortNames(patient) };
-      break;
-    }
-  }
-  if (blockingActive && !ignoreExisting) {
+  const blockingActive = activePatients[0] || null;
+  if (activePatients.length >= maxConcurrent && !ignoreExisting) {
     const message =
       maxConcurrent === 1
-        ? `Token #${blockingActive.token} is still in consultation for ${patientShortNames(blockingActive)}. Mark it completed or absent first.`
-        : `${maxConcurrent} consultations are already in progress for ${blockingSpecialty.short}. Mark one completed or absent first.`;
+        ? `Token #${blockingActive.token} is still in consultation. Mark it completed or absent first.`
+        : `${maxConcurrent} consultations are already in progress. Mark one completed or absent first.`;
     return fail(409, 'consultation_in_progress', message, {
       activeToken: blockingActive.token,
+      activeTokens: activePatients.map((p) => p.token),
       maxConcurrentInProgress: maxConcurrent,
     });
   }

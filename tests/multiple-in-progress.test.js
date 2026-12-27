@@ -70,7 +70,7 @@ async function staffHeaders(base) {
   return { 'Content-Type': 'application/json', 'x-staff-token': token };
 }
 
-test('staff can allow multiple patients in progress per department and public status lists them all', async (t) => {
+test('staff can allow multiple patients in progress camp-wide and public status lists them all', async (t) => {
   seedEntPatients();
   const base = await startServer(t);
   const headers = await staffHeaders(base);
@@ -137,6 +137,99 @@ test('staff can allow multiple patients in progress per department and public st
   assert.equal(afterCompleteRes.status, 200);
   assert.equal((await afterCompleteRes.json()).patient.token, 4);
   assert.equal(buildPublicStatus(getState()).inProgress, 3);
+});
+
+test('default camp limit blocks another department until the active patient is completed', async (t) => {
+  const state = freshState();
+  const ent = registerPatient(state, {
+    name: 'ENT Patient',
+    age: 30,
+    gender: 'Male',
+    phone: '9876520001',
+    address: '1 Test Street, Nagpur',
+    specialties: ['ent'],
+    slotId: 'S1',
+  });
+  assert.equal(ent.ok, true);
+  const skin = registerPatient(state, {
+    name: 'Skin Patient',
+    age: 31,
+    gender: 'Female',
+    phone: '9876520002',
+    address: '2 Test Street, Nagpur',
+    specialties: ['skin'],
+    slotId: 'S1',
+  });
+  assert.equal(skin.ok, true);
+  const entSecond = registerPatient(state, {
+    name: 'ENT Second Patient',
+    age: 32,
+    gender: 'Male',
+    phone: '9876520003',
+    address: '3 Test Street, Nagpur',
+    specialties: ['ent'],
+    slotId: 'S1',
+  });
+  assert.equal(entSecond.ok, true);
+  const base = await startServer(t);
+  const headers = await staffHeaders(base);
+
+  const entCall = await fetch(`${base}/api/staff/queue/next`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ specialty: 'ent' }),
+  });
+  assert.equal(entCall.status, 200);
+  assert.equal((await entCall.json()).patient.token, 1);
+
+  const skinBlocked = await fetch(`${base}/api/staff/queue/next`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ specialty: 'skin' }),
+  });
+  assert.equal(skinBlocked.status, 409);
+  const blockedQueue = await skinBlocked.json();
+  assert.equal(blockedQueue.code, 'consultation_in_progress');
+  assert.match(blockedQueue.error, /Token #1 is still in consultation/);
+
+  const specificBlocked = await fetch(`${base}/api/staff/patients/${skin.patient.id}/call`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({}),
+  });
+  assert.equal(specificBlocked.status, 409);
+  assert.equal((await specificBlocked.json()).code, 'consultation_in_progress');
+  assert.equal((await (await fetch(`${base}/api/public/status`)).json()).inProgress, 1);
+
+  const complete = await fetch(`${base}/api/staff/patients/${ent.patient.id}/complete`, {
+    method: 'POST',
+    headers,
+  });
+  assert.equal(complete.status, 200);
+
+  const skinCall = await fetch(`${base}/api/staff/queue/next`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ specialty: 'skin' }),
+  });
+  assert.equal(skinCall.status, 200);
+  assert.equal((await skinCall.json()).patient.token, 2);
+
+  const raiseLimit = await fetch(`${base}/api/staff/state`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ maxConcurrentInProgress: 2 }),
+  });
+  assert.equal(raiseLimit.status, 200);
+
+  const entCall2 = await fetch(`${base}/api/staff/queue/next`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ specialty: 'ent' }),
+  });
+  assert.equal(entCall2.status, 200);
+  assert.equal((await entCall2.json()).patient.token, 3);
+  assert.equal((await (await fetch(`${base}/api/public/status`)).json()).inProgress, 2);
 });
 
 test('staff state rejects invalid simultaneous consultation limits', async (t) => {

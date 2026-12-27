@@ -580,7 +580,7 @@ function ControlConsole({ data, perform, busy }) {
       setMaxProgressDraft(String(saved));
       setQueueLimitNotice({
         type: 'success',
-        text: `Simultaneous consultations updated — up to ${saved} patient${saved === 1 ? '' : 's'} per department can be In-Progress at the same time.`,
+        text: `Simultaneous consultations updated — up to ${saved} patient${saved === 1 ? '' : 's'} across the camp can be In-Progress at the same time.`,
       });
     } else {
       setQueueLimitNotice({
@@ -755,8 +755,9 @@ function ControlConsole({ data, perform, busy }) {
       <div className="card" style={{ marginTop: 16 }}>
         <h3>Simultaneous Consultations</h3>
         <p className="small muted">
-          Choose how many patients per department can be marked In-Progress at the same time. The default is 1. Raise
-          this when a department can attend to multiple patients in parallel.
+          Choose how many patients can be marked In-Progress at the same time across the entire camp. The default is 1:
+          a second patient cannot be started until the current consultation is marked Completed or Absent. Raise this
+          when multiple consultations should run in parallel.
         </p>
         {queueLimitNotice && (
           <div className={`alert ${queueLimitNotice.type === 'error' ? 'alert-error' : 'alert-success'}`} role="status">
@@ -765,7 +766,7 @@ function ControlConsole({ data, perform, busy }) {
         )}
         <form onSubmit={saveMaxInProgress}>
           <div className="field" style={{ maxWidth: 360 }}>
-            <label htmlFor="max-concurrent-in-progress">Maximum patients In-Progress per department</label>
+            <label htmlFor="max-concurrent-in-progress">Maximum patients In-Progress across the camp</label>
             <input
               id="max-concurrent-in-progress"
               type="number"
@@ -778,8 +779,7 @@ function ControlConsole({ data, perform, busy }) {
               onChange={(e) => setMaxProgressDraft(e.target.value)}
             />
             <span className="small muted">
-              Set between 1 and 20. Call Next stays available until this many patients are In-Progress for that
-              department.
+              Set between 1 and 20. Call Next stays available until this many patients are In-Progress across the camp.
             </span>
           </div>
           <div className="btn-row" style={{ marginTop: 12 }}>
@@ -1166,8 +1166,8 @@ function QueueConsole({ data, perform, busy }) {
         <h3>Doctor Consoles — Call Next</h3>
         <p className="small muted">
           Call Next moves the lowest-token waiting patient of that specialty to In-Progress, updates the public display
-          and sends turn notifications. Multiple patients can be In-Progress per department according to the limit in
-          Control Console.
+          and sends turn notifications. The number of patients In-Progress at once is capped across the camp by the limit
+          in Control Console.
         </p>
         <div className="callnext-grid">
           {specialties.map((sp) => {
@@ -1184,7 +1184,10 @@ function QueueConsole({ data, perform, busy }) {
                 ? [st.current]
                 : [];
             const maxConcurrent = Number(data.state?.maxConcurrentInProgress) || 1;
-            const limitReached = activeList.length >= maxConcurrent;
+            const campActiveCount = Array.isArray(data.publicStatus.inProgressPatients)
+              ? data.publicStatus.inProgressPatients.length
+              : Number(data.publicStatus.inProgress) || 0;
+            const limitReached = campActiveCount >= maxConcurrent;
             return (
               <div className="callnext-card" key={sp.id}>
                 <div>
@@ -1204,7 +1207,8 @@ function QueueConsole({ data, perform, busy }) {
                     </p>
                   )}
                   <p className="small muted" style={{ margin: '2px 0 0' }}>
-                    {st.waiting} waiting · {st.completed} completed · {activeList.length}/{maxConcurrent} in progress
+                    {st.waiting} waiting · {st.completed} completed · {activeList.length} here · {campActiveCount}/
+                    {maxConcurrent} in progress camp-wide
                     {st.nextToken != null && !limitReached ? ` · next token #${st.nextToken}` : ''}
                   </p>
                 </div>
@@ -1212,7 +1216,7 @@ function QueueConsole({ data, perform, busy }) {
                   type="button"
                   className="btn btn-primary btn-sm"
                   disabled={busy || !st.waiting || limitReached}
-                  title={limitReached ? `Limit of ${maxConcurrent} in-progress consultations reached` : ''}
+                  title={limitReached ? `Limit of ${maxConcurrent} in-progress consultation${maxConcurrent === 1 ? '' : 's'} reached camp-wide` : ''}
                   onClick={() => callNext(sp.id)}
                 >
                   Call Next
