@@ -844,11 +844,16 @@ export function callSpecificPatient(state, patientId, { ignoreExisting = false }
   return { ok: true, patient, following, specialty: sp };
 }
 
-export function finishPatient(state, patientId, outcome) {
+export function finishPatient(state, patientId, outcome, { allowWaiting = false } = {}) {
   const patient = state.patients.find((p) => p.id === patientId);
   if (!patient) return fail(404, 'not_found', 'Patient record not found.');
   if (outcome === 'completed') {
-    if (patient.status !== 'in-progress') {
+    const canComplete =
+      patient.status === 'in-progress' || (allowWaiting && patient.status === 'waiting');
+    if (!canComplete) {
+      if (allowWaiting && (patient.status === 'completed' || patient.status === 'absent')) {
+        return fail(409, 'invalid_state', `Token #${patient.token} is already marked ${patient.status}.`);
+      }
       return fail(409, 'invalid_state', 'Only a patient currently in consultation can be marked completed.');
     }
     patient.status = 'completed';

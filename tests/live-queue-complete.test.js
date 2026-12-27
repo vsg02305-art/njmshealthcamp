@@ -89,11 +89,55 @@ test('Live Queue Status token completion requires staff authentication', async (
   assert.equal(unauth.status, 401);
   assert.equal((await unauth.json()).error, 'Staff authentication required.');
 
+  const unauthWaiting = await fetch(`${base}/api/staff/queue/tokens/2/complete`, { method: 'POST' });
+  assert.equal(unauthWaiting.status, 401);
+  assert.equal((await unauthWaiting.json()).error, 'Staff authentication required.');
+
   const status = await (await fetch(`${base}/api/public/status`)).json();
   assert.deepEqual(status.inProgressPatients.map((patient) => patient.token), [1]);
   assert.equal(status.inProgress, 1);
   assert.equal(status.completed, 0);
   assert.equal(getState().patients.find((patient) => patient.token === 1).status, 'in-progress');
+});
+
+test('Live Queue Status completes a waiting token directly without moving it In Progress', async (t) => {
+  seedEntPatients(2);
+  const base = await startServer(t);
+  const headers = await staffHeaders(base);
+
+  const completed = await fetch(`${base}/api/staff/queue/tokens/1/complete`, {
+    method: 'POST',
+    headers,
+  });
+  assert.equal(completed.status, 200);
+  const completedBody = await completed.json();
+  assert.equal(completedBody.patient.token, 1);
+  assert.equal(completedBody.patient.status, 'completed');
+  assert.equal(completedBody.publicStatus.inProgress, 0);
+  assert.equal(completedBody.publicStatus.waiting, 1);
+  assert.equal(completedBody.publicStatus.completed, 1);
+  assert.deepEqual(completedBody.publicStatus.completedPatients.map((patient) => patient.token), [1]);
+  assert.equal(getState().patients.find((patient) => patient.token === 1).status, 'completed');
+  assert.equal(getState().patients.find((patient) => patient.token === 1).calledAt, null);
+  assert.equal(getState().patients.find((patient) => patient.token === 2).status, 'waiting');
+
+  const next = await callNext(base, headers);
+  assert.equal(next.status, 200);
+  assert.equal((await next.json()).patient.token, 2);
+
+  const repeat = await fetch(`${base}/api/staff/queue/tokens/1/complete`, {
+    method: 'POST',
+    headers,
+  });
+  assert.equal(repeat.status, 409);
+  assert.equal((await repeat.json()).error, 'Token #1 is already marked completed.');
+
+  const missing = await fetch(`${base}/api/staff/queue/tokens/99/complete`, {
+    method: 'POST',
+    headers,
+  });
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).error, 'No patient found for Token #99.');
 });
 
 test('Live Queue Status completes an active token and unlocks the next consultation', async (t) => {
@@ -131,13 +175,22 @@ test('Live Queue Status completes an active token and unlocks the next consultat
     method: 'POST',
     headers,
   });
-  assert.equal(repeat.status, 404);
+  assert.equal(repeat.status, 409);
 
   const waiting = await fetch(`${base}/api/staff/queue/tokens/3/complete`, {
     method: 'POST',
     headers,
   });
-  assert.equal(waiting.status, 404);
+  assert.equal(waiting.status, 200);
+  const waitingBody = await waiting.json();
+  assert.equal(waitingBody.patient.token, 3);
+  assert.equal(waitingBody.patient.status, 'completed');
+  assert.equal(waitingBody.publicStatus.completed, 2);
+  assert.equal(waitingBody.publicStatus.inProgress, 1);
+  assert.deepEqual(
+    waitingBody.publicStatus.completedPatients.map((patient) => patient.token).sort((a, b) => a - b),
+    [1, 3],
+  );
 
   const invalid = await fetch(`${base}/api/staff/queue/tokens/abc/complete`, {
     method: 'POST',

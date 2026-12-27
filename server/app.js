@@ -495,13 +495,11 @@ export function createApp() {
     if (!Number.isInteger(tokenNumber) || tokenNumber < 1) {
       return res.status(400).json({ error: 'Enter a valid token number.' });
     }
-    const patient = state.patients.find(
-      (item) => item.token === tokenNumber && item.status === 'in-progress',
-    );
+    const patient = state.patients.find((item) => item.token === tokenNumber);
     if (!patient) {
-      return res.status(404).json({ error: `No in-progress consultation found for Token #${tokenNumber}.` });
+      return res.status(404).json({ error: `No patient found for Token #${tokenNumber}.` });
     }
-    const result = finishPatient(state, patient.id, 'completed');
+    const result = finishPatient(state, patient.id, 'completed', { allowWaiting: true });
     if (!result.ok) return res.status(result.status).json({ error: result.error, code: result.code });
     return res.json({ patient: result.patient, publicStatus: buildPublicStatus(state) });
   });

@@ -979,6 +979,7 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
   const completedPatients = Array.isArray(status?.completedPatients)
     ? status.completedPatients
     : publicPatients.filter((patient) => patient.status === 'completed');
+  const waitingPatients = publicPatients.filter((patient) => patient.status === 'waiting');
 
   async function completeToken(target) {
     setStaffNotice(null);
@@ -1156,6 +1157,17 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                             <span className={`badge badge-${patient.status || 'waiting'}`}>
                               {QUEUE_STATUS_LABELS[patient.status] || patient.status || 'Waiting'}
                             </span>
+                            {patient.status === 'waiting' && (
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm queue-quick-complete"
+                                aria-label={`Mark Token #${patient.token} Completed`}
+                                disabled={Boolean(staffPrompt?.busy)}
+                                onClick={() => requestComplete(patient)}
+                              >
+                                Mark Completed
+                              </button>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -1169,15 +1181,63 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                 )}
               </div>
 
+              {staffNotice && (
+                <div className={`alert ${staffNotice.type === 'error' ? 'alert-error' : 'alert-success'}`} role="status">
+                  {staffNotice.text}
+                </div>
+              )}
+              {staffPrompt?.target && (
+                <form className="live-complete-prompt" onSubmit={handleCompleteConfirm}>
+                  <div>
+                    <strong>Mark Token #{staffPrompt.target.token} Completed?</strong>
+                    <p className="small muted" style={{ margin: '2px 0 0' }}>
+                      {staffToken
+                        ? 'Confirm to finish this consultation and move the token to Completed.'
+                        : 'Staff authentication is required to mark a consultation complete.'}
+                    </p>
+                  </div>
+                  {!staffToken && (
+                    <div className="field">
+                      <label htmlFor="live-queue-staff-passcode">Staff Passcode</label>
+                      <input
+                        id="live-queue-staff-passcode"
+                        type="password"
+                        value={staffPrompt.passcode}
+                        onChange={(event) =>
+                          setStaffPrompt((current) => ({ ...current, passcode: event.target.value, error: '' }))
+                        }
+                        autoComplete="current-password"
+                        placeholder="Enter staff passcode"
+                        disabled={staffPrompt.busy}
+                        autoFocus
+                      />
+                    </div>
+                  )}
+                  {staffPrompt.error && (
+                    <div className="alert alert-error" role="alert">
+                      {staffPrompt.error}
+                    </div>
+                  )}
+                  <div className="row-actions">
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={staffPrompt.busy}>
+                      {staffPrompt.busy ? 'Marking Completed…' : 'Confirm Mark Completed'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={staffPrompt.busy}
+                      onClick={() => setStaffPrompt(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+
               <div className="card" style={{ marginBottom: 18 }}>
                 <h3 style={{ marginBottom: 10 }}>
                   In Progress Tokens ({activePatients.length})
                 </h3>
-                {staffNotice && (
-                  <div className={`alert ${staffNotice.type === 'error' ? 'alert-error' : 'alert-success'}`} role="status">
-                    {staffNotice.text}
-                  </div>
-                )}
                 {activePatients.length > 0 ? (
                   <div style={{ display: 'grid', gap: 12 }}>
                     {activePatients.map((active) => {
@@ -1215,53 +1275,6 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                     No consultation in progress right now. The next token will be called shortly.
                   </p>
                 )}
-                {staffPrompt?.target && (
-                  <form className="live-complete-prompt" onSubmit={handleCompleteConfirm}>
-                    <div>
-                      <strong>Mark Token #{staffPrompt.target.token} Completed?</strong>
-                      <p className="small muted" style={{ margin: '2px 0 0' }}>
-                        {staffToken
-                          ? 'Confirm to finish this consultation and move the token to Completed.'
-                          : 'Staff authentication is required to mark a consultation complete.'}
-                      </p>
-                    </div>
-                    {!staffToken && (
-                      <div className="field">
-                        <label htmlFor="live-queue-staff-passcode">Staff Passcode</label>
-                        <input
-                          id="live-queue-staff-passcode"
-                          type="password"
-                          value={staffPrompt.passcode}
-                          onChange={(event) =>
-                            setStaffPrompt((current) => ({ ...current, passcode: event.target.value, error: '' }))
-                          }
-                          autoComplete="current-password"
-                          placeholder="Enter staff passcode"
-                          disabled={staffPrompt.busy}
-                          autoFocus
-                        />
-                      </div>
-                    )}
-                    {staffPrompt.error && (
-                      <div className="alert alert-error" role="alert">
-                        {staffPrompt.error}
-                      </div>
-                    )}
-                    <div className="row-actions">
-                      <button type="submit" className="btn btn-primary btn-sm" disabled={staffPrompt.busy}>
-                        {staffPrompt.busy ? 'Marking Completed…' : 'Confirm Mark Completed'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        disabled={staffPrompt.busy}
-                        onClick={() => setStaffPrompt(null)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
-                )}
                 <div
                   className="progress"
                   style={{ marginTop: 16 }}
@@ -1274,6 +1287,38 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                   <span style={{ width: `${status.progressPercent}%` }} />
                 </div>
               </div>
+
+              {!rawQuery && (
+                <div className="card live-tokens-card waiting-tokens-card" style={{ marginBottom: 18 }}>
+                  <h3 style={{ marginBottom: 10 }}>
+                    Waiting Tokens ({waitingPatients.length})
+                  </h3>
+                  {waitingPatients.length > 0 ? (
+                    <div className="waiting-token-list" aria-label="Waiting tokens">
+                      {waitingPatients.map((waiting) => (
+                        <div className="waiting-token-row" key={`${waiting.token}-${waiting.maskedName}`}>
+                          <span className="token-chip-number">Token {waiting.token}</span>
+                          <span className="token-chip-name">{waiting.maskedName}</span>
+                          <span className="small muted">{waiting.specialtyLabel || '—'}</span>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm waiting-complete-action"
+                            aria-label={`Mark Token #${waiting.token} Completed`}
+                            disabled={Boolean(staffPrompt?.busy)}
+                            onClick={() => requestComplete(waiting)}
+                          >
+                            Mark Completed
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="muted" style={{ margin: 0 }}>
+                      No waiting tokens right now.
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="card live-tokens-card" style={{ marginBottom: 18 }}>
                 <h3 style={{ marginBottom: 10 }}>

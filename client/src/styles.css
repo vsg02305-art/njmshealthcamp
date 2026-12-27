@@ -1338,6 +1338,41 @@ textarea {
   flex-wrap: wrap;
 }
 
+.queue-search-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.queue-quick-complete {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.waiting-token-list {
+  display: grid;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.waiting-token-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fffdf9;
+}
+
+.waiting-token-row .waiting-complete-action {
+  margin-left: auto;
+}
+
 @media (max-width: 640px) {
   .now-serving {
     flex-wrap: wrap;
@@ -1359,6 +1394,16 @@ textarea {
   .live-complete-prompt .row-actions,
   .live-complete-prompt .row-actions .btn {
     width: 100%;
+  }
+
+  .queue-quick-complete {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .waiting-token-row .waiting-complete-action {
+    width: 100%;
+    margin-left: 0;
   }
 }
 
