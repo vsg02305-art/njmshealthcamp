@@ -1196,11 +1196,31 @@ function QueueConsole({ data, perform, busy }) {
                     {sp.doctor} · {sp.department}
                   </p>
                   {activeList.length > 0 ? (
-                    activeList.map((active) => (
-                      <p key={`${active.token}-${active.calledAt || ''}`} className="small" style={{ margin: '8px 0 0' }}>
-                        <strong>Now serving:</strong> Token #{active.token} · {active.maskedName}
-                      </p>
-                    ))
+                    activeList.map((active) => {
+                      const fullPatient = patients.find((patient) => patient.token === active.token);
+                      return (
+                        <p
+                          key={`${active.token}-${active.calledAt || ''}`}
+                          className="small now-serving-admin-row"
+                          style={{ margin: '8px 0 0', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
+                        >
+                          <span>
+                            <strong>Now serving:</strong> Token #{active.token} · {active.maskedName}
+                          </span>
+                          {fullPatient && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-xs"
+                              disabled={busy}
+                              aria-label={`Mark Token #${active.token} Completed`}
+                              onClick={() => patientAction(fullPatient, 'complete')}
+                            >
+                              Mark Completed
+                            </button>
+                          )}
+                        </p>
+                      );
+                    })
                   ) : (
                     <p className="small muted" style={{ margin: '8px 0 0' }}>
                       No active consultation
