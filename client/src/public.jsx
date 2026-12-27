@@ -965,6 +965,9 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
     : status?.currentlyServing
       ? [status.currentlyServing]
       : [];
+  const completedPatients = Array.isArray(status?.completedPatients)
+    ? status.completedPatients
+    : publicPatients.filter((patient) => patient.status === 'completed');
 
   return (
     <PublicShell event={event} state={state}>
@@ -1078,7 +1081,7 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
 
               <div className="card" style={{ marginBottom: 18 }}>
                 <h3 style={{ marginBottom: 10 }}>
-                  Currently Serving{activePatients.length > 1 ? ` (${activePatients.length})` : ''}
+                  In Progress Tokens ({activePatients.length})
                 </h3>
                 {activePatients.length > 0 ? (
                   <div style={{ display: 'grid', gap: 12 }}>
@@ -1110,6 +1113,27 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                 >
                   <span style={{ width: `${status.progressPercent}%` }} />
                 </div>
+              </div>
+
+              <div className="card live-tokens-card" style={{ marginBottom: 18 }}>
+                <h3 style={{ marginBottom: 10 }}>
+                  Completed Tokens ({completedPatients.length})
+                </h3>
+                {completedPatients.length > 0 ? (
+                  <div className="token-chip-list" aria-label="Completed tokens">
+                    {completedPatients.map((done) => (
+                      <div className="token-chip" key={`${done.token}-${done.completedAt || ''}`}>
+                        <span className="token-chip-number">Token {done.token}</span>
+                        <span className="token-chip-name">{done.maskedName}</span>
+                        <span className="small muted">{done.specialtyLabel || '—'}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted" style={{ margin: 0 }}>
+                    No completed consultations yet.
+                  </p>
+                )}
               </div>
 
               <div className="specialty-cards">
