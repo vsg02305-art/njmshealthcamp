@@ -1315,6 +1315,53 @@ textarea {
   line-height: 1.2;
 }
 
+.now-serving .live-complete-action {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.live-complete-prompt {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fffdf9;
+}
+
+.live-complete-prompt .field {
+  max-width: 340px;
+}
+
+.live-complete-prompt .row-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .now-serving {
+    flex-wrap: wrap;
+  }
+
+  .now-serving .live-complete-action {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .now-serving .live-complete-action .btn {
+    width: 100%;
+  }
+
+  .live-complete-prompt .field {
+    max-width: none;
+  }
+
+  .live-complete-prompt .row-actions,
+  .live-complete-prompt .row-actions .btn {
+    width: 100%;
+  }
+}
+
 .token-chip-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));

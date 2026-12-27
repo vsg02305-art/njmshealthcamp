@@ -489,6 +489,23 @@ export function createApp() {
     return res.json({ patient: result.patient, following: result.following || null, notifications: [called, approaching].filter(Boolean) });
   });
 
+  app.post('/api/staff/queue/tokens/:token/complete', requireStaff, (req, res) => {
+    const state = getState();
+    const tokenNumber = Number(req.params.token);
+    if (!Number.isInteger(tokenNumber) || tokenNumber < 1) {
+      return res.status(400).json({ error: 'Enter a valid token number.' });
+    }
+    const patient = state.patients.find(
+      (item) => item.token === tokenNumber && item.status === 'in-progress',
+    );
+    if (!patient) {
+      return res.status(404).json({ error: `No in-progress consultation found for Token #${tokenNumber}.` });
+    }
+    const result = finishPatient(state, patient.id, 'completed');
+    if (!result.ok) return res.status(result.status).json({ error: result.error, code: result.code });
+    return res.json({ patient: result.patient, publicStatus: buildPublicStatus(state) });
+  });
+
   app.post('/api/staff/patients/:id/complete', requireStaff, (req, res) => {
     const result = finishPatient(getState(), req.params.id, 'completed');
     if (!result.ok) return res.status(result.status).json({ error: result.error, code: result.code });

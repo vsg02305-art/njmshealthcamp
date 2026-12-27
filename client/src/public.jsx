@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { apiRequest, formatDateTime, formatTime, usePolling } from './api.js';
+import {
+  apiRequest,
+  clearStaffToken,
+  formatDateTime,
+  formatTime,
+  getStaffToken,
+  setStaffToken,
+  usePolling,
+} from './api.js';
 import SpecialtyMultiSelect from './SpecialtyMultiSelect.jsx';
 import { filterQueuePatients } from './queueSearch.js';
 
@@ -957,6 +965,9 @@ export function LiveQueuePage({ event: eventProp, state: stateProp }) {
 }
 
 function LiveQueueStatusView({ event, state, status, error, loading, refresh, search, setSearch }) {
+  const [staffToken, setStaffTokenState] = useState(() => getStaffToken());
+  const [staffPrompt, setStaffPrompt] = useState(null);
+  const [staffNotice, setStaffNotice] = useState(null);
   const rawQuery = search.trim();
   const publicPatients = Array.isArray(status?.patients) ? status.patients : [];
   const filteredPatients = filterQueuePatients(publicPatients, rawQuery);
@@ -968,6 +979,85 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
   const completedPatients = Array.isArray(status?.completedPatients)
     ? status.completedPatients
     : publicPatients.filter((patient) => patient.status === 'completed');
+
+  async function completeToken(target) {
+    setStaffNotice(null);
+    setStaffPrompt((current) => ({ target, passcode: current?.passcode || '', busy: true, error: '' }));
+    try {
+      const res = await apiRequest(
+        `/api/staff/queue/tokens/${encodeURIComponent(target.token)}/complete`,
+        { method: 'POST', staff: true },
+      );
+      const name = res.patient?.name ? ` — ${res.patient.name}` : '';
+      setStaffPrompt(null);
+      setStaffNotice({ type: 'success', text: `Token #${target.token}${name} marked Completed.` });
+      await refresh();
+    } catch (err) {
+      if (err && err.status === 401) {
+        clearStaffToken();
+        setStaffTokenState('');
+        setStaffPrompt({
+          target,
+          passcode: '',
+          busy: false,
+          error: 'Enter the staff passcode to mark this consultation complete.',
+        });
+        return;
+      }
+      setStaffPrompt({
+        target,
+        passcode: '',
+        busy: false,
+        error: (err && err.message) || 'Unable to mark patient completed.',
+      });
+    }
+  }
+
+  function requestComplete(target) {
+    setStaffNotice(null);
+    if (staffToken) {
+      completeToken(target);
+      return;
+    }
+    setStaffPrompt({ target, passcode: '', busy: false, error: '' });
+  }
+
+  async function submitStaffPasscode(event) {
+    event.preventDefault();
+    if (!staffPrompt || !staffPrompt.target) return;
+    const passcode = staffPrompt.passcode.trim();
+    if (!passcode) {
+      setStaffPrompt((current) => ({ ...current, error: 'Enter the staff passcode.' }));
+      return;
+    }
+    const target = staffPrompt.target;
+    setStaffPrompt((current) => ({ ...current, busy: true, error: '' }));
+    try {
+      const session = await apiRequest('/api/staff/login', { method: 'POST', body: { passcode } });
+      setStaffToken(session.token);
+      setStaffTokenState(session.token);
+      await completeToken(target);
+    } catch (err) {
+      if (err && err.status === 401) clearStaffToken();
+      setStaffTokenState(getStaffToken());
+      setStaffPrompt({
+        target,
+        passcode: '',
+        busy: false,
+        error: (err && err.message) || 'Staff sign in failed.',
+      });
+    }
+  }
+
+  function handleCompleteConfirm(event) {
+    event.preventDefault();
+    if (!staffPrompt || !staffPrompt.target || staffPrompt.busy) return;
+    if (staffToken) {
+      completeToken(staffPrompt.target);
+      return;
+    }
+    submitStaffPasscode(event);
+  }
 
   return (
     <PublicShell event={event} state={state}>
@@ -1083,6 +1173,11 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                 <h3 style={{ marginBottom: 10 }}>
                   In Progress Tokens ({activePatients.length})
                 </h3>
+                {staffNotice && (
+                  <div className={`alert ${staffNotice.type === 'error' ? 'alert-error' : 'alert-success'}`} role="status">
+                    {staffNotice.text}
+                  </div>
+                )}
                 {activePatients.length > 0 ? (
                   <div style={{ display: 'grid', gap: 12 }}>
                     {activePatients.map((active) => {
@@ -1100,6 +1195,17 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                               {active.specialtyLabel} · {active.doctor}
                             </div>
                           </div>
+                          <div className="live-complete-action">
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              aria-label={`Mark Token #${active.token} Completed`}
+                              disabled={Boolean(staffPrompt?.busy)}
+                              onClick={() => requestComplete(active)}
+                            >
+                              Mark Completed
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -1108,6 +1214,53 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                   <p className="muted" style={{ margin: 0 }}>
                     No consultation in progress right now. The next token will be called shortly.
                   </p>
+                )}
+                {staffPrompt?.target && (
+                  <form className="live-complete-prompt" onSubmit={handleCompleteConfirm}>
+                    <div>
+                      <strong>Mark Token #{staffPrompt.target.token} Completed?</strong>
+                      <p className="small muted" style={{ margin: '2px 0 0' }}>
+                        {staffToken
+                          ? 'Confirm to finish this consultation and move the token to Completed.'
+                          : 'Staff authentication is required to mark a consultation complete.'}
+                      </p>
+                    </div>
+                    {!staffToken && (
+                      <div className="field">
+                        <label htmlFor="live-queue-staff-passcode">Staff Passcode</label>
+                        <input
+                          id="live-queue-staff-passcode"
+                          type="password"
+                          value={staffPrompt.passcode}
+                          onChange={(event) =>
+                            setStaffPrompt((current) => ({ ...current, passcode: event.target.value, error: '' }))
+                          }
+                          autoComplete="current-password"
+                          placeholder="Enter staff passcode"
+                          disabled={staffPrompt.busy}
+                          autoFocus
+                        />
+                      </div>
+                    )}
+                    {staffPrompt.error && (
+                      <div className="alert alert-error" role="alert">
+                        {staffPrompt.error}
+                      </div>
+                    )}
+                    <div className="row-actions">
+                      <button type="submit" className="btn btn-primary btn-sm" disabled={staffPrompt.busy}>
+                        {staffPrompt.busy ? 'Marking Completed…' : 'Confirm Mark Completed'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={staffPrompt.busy}
+                        onClick={() => setStaffPrompt(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
                 )}
                 <div
                   className="progress"
