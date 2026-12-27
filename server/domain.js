@@ -596,6 +596,7 @@ export function buildCoordinatorDashboard(state) {
       publicView: state.publicView,
       registrationOpen: Boolean(state.registrationOpen),
       campCompleted: Boolean(state.campCompleted),
+      campStatus: state.campCompleted ? 'completed' : 'live',
       updatedAt: state.updatedAt || null,
     },
     summary: {
