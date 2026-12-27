@@ -13,7 +13,7 @@ import {
   usePolling,
 } from './api.js';
 import SpecialtyMultiSelect from './SpecialtyMultiSelect.jsx';
-import { filterStaffQueuePatients } from './queueSearch.js';
+import { filterCompletablePatients, filterStaffQueuePatients } from './queueSearch.js';
 
 const TABS = [
   { id: 'control', label: 'Camp Control' },
@@ -805,6 +805,7 @@ function ControlConsole({ data, perform, busy }) {
 function QueueConsole({ data, perform, busy }) {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [completeSearch, setCompleteSearch] = useState('');
   const [notice, setNotice] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
@@ -839,6 +840,17 @@ function QueueConsole({ data, perform, busy }) {
   }, [specialtyFiltered, search, specialties, slots, sourceLabels, statusLabels]);
 
   const hasActiveFilters = filter !== 'all' || search.trim().length > 0;
+
+  const searchOptions = { specialties, slots, sourceLabels, statusLabels };
+  const activePatients = useMemo(
+    () => patients.filter((patient) => patient.status === 'in-progress'),
+    [patients],
+  );
+  const activeFiltered = useMemo(
+    () => filterCompletablePatients(activePatients, completeSearch, searchOptions),
+    [activePatients, completeSearch, specialties, slots, sourceLabels, statusLabels],
+  );
+  const hasCompleteSearch = completeSearch.trim().length > 0;
 
   function specialtyShort(id) {
     const sp = specialties.find((s) => s.id === id);
@@ -1040,6 +1052,105 @@ function QueueConsole({ data, perform, busy }) {
             );
           })}
         </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="queue-head">
+          <div>
+            <h3>Active Consultations — Mark Complete</h3>
+            <p className="small muted" style={{ margin: 0 }}>
+              {activePatients.length === 0
+                ? 'No patients are currently In-Progress. Use Call Next above to start a consultation.'
+                : hasCompleteSearch
+                  ? `${activeFiltered.length} of ${activePatients.length} In-Progress patient${activePatients.length === 1 ? '' : 's'} shown`
+                  : `${activePatients.length} In-Progress patient${activePatients.length === 1 ? '' : 's'}`}
+            </p>
+          </div>
+          <div className="field queue-console-search" style={{ marginBottom: 0, minWidth: 240 }}>
+            <label htmlFor="staff-complete-search">Search In-Progress Patients</label>
+            <div className="staff-queue-search-row" role="search">
+              <input
+                id="staff-complete-search"
+                type="search"
+                value={completeSearch}
+                onChange={(e) => setCompleteSearch(e.target.value)}
+                placeholder="Token #, name, phone or specialty"
+                aria-label="Search in-progress patients to mark complete"
+                autoComplete="off"
+                inputMode="search"
+              />
+              {completeSearch && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => setCompleteSearch('')}
+                  aria-label="Clear active consultation search"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {activePatients.length === 0 ? (
+          <p className="small muted" style={{ margin: 0 }}>
+            No patients are currently In-Progress. Started consultations will appear here with a Mark Completed action.
+          </p>
+        ) : activeFiltered.length === 0 ? (
+          <p className="small muted" style={{ margin: 0 }}>
+            No In-Progress patients match this search. Try another token, name, phone number or specialty.
+          </p>
+        ) : (
+          <div className="active-complete-grid">
+            {activeFiltered.map((p) => {
+              const slot = slots.find((s) => s.id === p.slotId);
+              return (
+                <div className="active-complete-card" key={p.id}>
+                  <div>
+                    <div className="active-complete-top">
+                      <span className="eyebrow">Token #{p.token}</span>
+                      <StatusBadge status={p.status} label={statusLabels[p.status] || p.status} />
+                    </div>
+                    <h4>{p.name}</h4>
+                    <p className="small muted">
+                      {specialtyShortList(p)} · {slot ? slot.label : p.slotLabel || '—'} · {p.phone}
+                    </p>
+                    <p className="small muted">
+                      In consultation for {formatElapsed(p.calledAt, now)}
+                    </p>
+                  </div>
+                  <div className="row-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={busy}
+                      onClick={() => patientAction(p, 'complete')}
+                    >
+                      Mark Completed
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={busy}
+                      onClick={() => patientAction(p, 'absent')}
+                    >
+                      Mark Absent
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      disabled={busy}
+                      onClick={() => patientAction(p, 'recall')}
+                    >
+                      Resend Turn Call
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>

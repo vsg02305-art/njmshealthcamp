@@ -80,3 +80,15 @@ test('staff queue search returns all rows for blank input and none for unknown t
   assert.deepEqual(ids(filterStaffQueuePatients(patients, '   ', options)), ['a', 'b']);
   assert.deepEqual(ids(filterStaffQueuePatients(patients, 'no such patient', options)), []);
 });
+
+test('mark-complete search limits results to In-Progress patients and matches their details', () => {
+  assert.deepEqual(ids(filterCompletablePatients(patients, '', options)), ['a']);
+  assert.deepEqual(ids(filterCompletablePatients(patients, '   ', options)), ['a']);
+  assert.deepEqual(ids(filterCompletablePatients(patients, '12', options)), ['a']);
+  assert.deepEqual(ids(filterCompletablePatients(patients, '9876500011', options)), ['a']);
+  assert.deepEqual(ids(filterCompletablePatients(patients, 'asha', options)), ['a']);
+  assert.deepEqual(ids(filterCompletablePatients(patients, 'skin hair', options)), ['a']);
+  assert.deepEqual(ids(filterCompletablePatients(patients, '123', options)), []);
+  assert.deepEqual(ids(filterCompletablePatients(patients, 'Bharat', options)), []);
+  assert.deepEqual(ids(filterCompletablePatients(patients, 'no such patient', options)), []);
+});
