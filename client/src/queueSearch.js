@@ -69,6 +69,13 @@ function buildStaffSearchText(patient, { specialtyById, slots, sourceLabels, sta
     .join(' ');
 }
 
+export function filterCompletablePatients(patients, rawQuery, options = {}) {
+  const active = (Array.isArray(patients) ? patients : []).filter(
+    (patient) => patient?.status === 'in-progress',
+  );
+  return filterStaffQueuePatients(active, rawQuery, options).sort((a, b) => a.token - b.token);
+}
+
 export function filterStaffQueuePatients(patients, rawQuery, options = {}) {
   const list = Array.isArray(patients) ? patients : [];
   const query = normalizeQueueSearch(rawQuery);

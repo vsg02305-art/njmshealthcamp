@@ -1712,6 +1712,59 @@ textarea {
   gap: 8px;
 }
 
+.active-complete-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 12px;
+}
+
+.active-complete-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid rgba(122, 22, 38, 0.18);
+  border-left: 4px solid var(--saffron);
+  border-radius: var(--radius-sm);
+  background: #fffdf9;
+  box-shadow: var(--shadow-sm);
+}
+
+.active-complete-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.active-complete-card h4 {
+  margin: 6px 0 4px;
+  font-family: var(--font-head);
+  font-size: 1.08rem;
+  color: var(--maroon-900);
+}
+
+.active-complete-card p {
+  margin: 0;
+}
+
+.active-complete-card .row-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .active-complete-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .active-complete-card .row-actions,
+  .active-complete-card .row-actions .btn {
+    width: 100%;
+  }
+}
+
 .callnext-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));

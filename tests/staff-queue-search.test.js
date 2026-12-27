@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { filterStaffQueuePatients } = await import('../client/src/queueSearch.js');
+const { filterCompletablePatients, filterStaffQueuePatients } = await import('../client/src/queueSearch.js');
 
 const options = {
   specialties: [
