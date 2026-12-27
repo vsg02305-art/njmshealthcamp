@@ -2,8 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest, formatDateTime, formatTime, usePolling } from './api.js';
 import SpecialtyMultiSelect from './SpecialtyMultiSelect.jsx';
+import { filterQueuePatients } from './queueSearch.js';
 
 const CONFIRM_KEY = 'njms-last-registration';
+
+const QUEUE_STATUS_LABELS = {
+  waiting: 'Waiting',
+  'in-progress': 'In Consultation',
+  completed: 'Completed',
+  absent: 'Absent',
+};
 
 const FALLBACK_EVENT = {
   title: 'NJMS Arogya Health Camp 2026',
@@ -930,8 +938,25 @@ export function LiveQueueGate() {
 export function LiveQueuePage({ event: eventProp, state: stateProp }) {
   const { data: status, error, loading, refresh } = usePolling(() => apiRequest('/api/public/status'), 5000);
   const { data: boot } = usePolling(() => apiRequest('/api/public/bootstrap'), 0);
+  const [search, setSearch] = useState('');
   const event = eventProp || boot?.event || FALLBACK_EVENT;
   const state = stateProp || boot?.state || null;
+  const rawQuery = search.trim();
+  const publicPatients = Array.isArray(status?.patients) ? status.patients : [];
+  const filteredPatients = filterQueuePatients(publicPatients, rawQuery);
+
+  return <span aria-hidden="true" style={{ display: 'none' }} />;
+}
+
+export function LiveQueuePageFull({ event: eventProp, state: stateProp }) {
+  return null;
+}
+
+/* ---------- Live queue status (continued) ---------- */
+function LiveQueueStatusView({ event, state, status, error, loading, refresh, search, setSearch }) {
+  const rawQuery = search.trim();
+  const publicPatients = Array.isArray(status?.patients) ? status.patients : [];
+  const filteredPatients = filterQueuePatients(publicPatients, rawQuery);
 
   return (
     <PublicShell event={event} state={state}>
