@@ -45,7 +45,7 @@ function seedPatients() {
     gender: 'Female',
     phone: '9876540002',
     address: '2 Test Street, Nagpur',
-    specialties: ['gynecology'],
+    specialties: ['pulmo'],
     slotId: 'S1',
   });
   assert.equal(first.ok, true);
