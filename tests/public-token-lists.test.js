@@ -123,7 +123,7 @@ test('public live status shows every in-progress token and every completed token
   );
   for (const completed of publicStatus.completedPatients) {
     assert.match(completed.maskedName, /\*/);
-    assert.equal(completed.specialtyLabel, 'ENT, Skin/Hair/Cosmetology');
+    assert.equal(completed.specialtyLabel, 'ENT');
     assert.equal(typeof completed.completedAt, 'string');
     assert.ok(completed.completedAt.length > 0);
     assert.equal('phone' in completed, false);
