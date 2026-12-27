@@ -39,7 +39,7 @@ function seedEntPatients() {
       name: `Patient ${i + 1}`,
       age: 30 + i,
       gender: 'Male',
-      phone: `98765110${i + 1}`,
+      phone: `987651000${i + 1}`,
       address: `${i + 1} Test Street, Nagpur`,
       specialties: ['ent'],
       slotId: 'S1',
@@ -121,7 +121,8 @@ test('staff can allow multiple patients in progress per department and public st
   assert.equal(blocked.code, 'consultation_in_progress');
   assert.match(blocked.error, /3 consultations are already in progress/i);
 
-  const completeRes = await fetch(`${base}/api/staff/patients/${publicStatus.inProgressPatients[0].token === 1 ? (await (await fetch(`${base}/api/staff/queue`, { headers })).json()).patients[0].id : ''}/complete`, {
+  const firstPatient = getState().patients.find((patient) => patient.token === 1);
+  const completeRes = await fetch(`${base}/api/staff/patients/${firstPatient.id}/complete`, {
     method: 'POST',
     headers,
   });
