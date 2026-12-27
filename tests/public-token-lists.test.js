@@ -114,6 +114,14 @@ test('public live status shows every in-progress token and every completed token
     publicStatus.inProgressPatients.map((p) => p.token).sort((a, b) => a - b),
     [3, 4],
   );
+  for (const active of publicStatus.inProgressPatients) {
+    assert.equal(typeof active.token, 'number');
+    assert.ok(typeof active.maskedName === 'string' && active.maskedName.length > 0);
+    assert.match(active.maskedName, /\*/);
+    assert.equal('phone' in active, false);
+    assert.equal('address' in active, false);
+    assert.equal('name' in active, false);
+  }
 
   assert.equal(publicStatus.completed, 2);
   assert.equal(publicStatus.completedPatients.length, 2);

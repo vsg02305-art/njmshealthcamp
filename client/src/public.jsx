@@ -1085,17 +1085,24 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                 </h3>
                 {activePatients.length > 0 ? (
                   <div style={{ display: 'grid', gap: 12 }}>
-                    {activePatients.map((active) => (
-                      <div className="now-serving" key={`${active.token}-${active.calledAt || ''}`}>
-                        <div className="token">Token {active.token}</div>
-                        <div>
-                          <div className="name">{active.maskedName}</div>
-                          <div className="muted">
-                            {active.specialtyLabel} · {active.doctor}
+                    {activePatients.map((active) => {
+                      const activeName =
+                        active.maskedName ||
+                        publicPatients.find((patient) => patient.token === active.token)?.maskedName ||
+                        '—';
+                      return (
+                        <div className="now-serving" key={`${active.token}-${active.calledAt || ''}`}>
+                          <div className="token">Token {active.token}</div>
+                          <div>
+                            <div className="small muted">Patient Name</div>
+                            <div className="name">{activeName}</div>
+                            <div className="muted">
+                              {active.specialtyLabel} · {active.doctor}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <p className="muted" style={{ margin: 0 }}>
