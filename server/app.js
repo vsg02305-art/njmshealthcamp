@@ -11,6 +11,8 @@ import {
   STATUS_LABELS,
   PUBLIC_VIEWS,
   PUBLIC_VIEW_LABELS,
+  MIN_CONCURRENT_IN_PROGRESS,
+  MAX_CONCURRENT_IN_PROGRESS,
 } from './constants.js';
 import { flushPersistence, getState, listBackups, listRegistrations, save } from './store.js';
 import {
@@ -24,6 +26,7 @@ import {
   finishPatient,
   availableSpecialties,
   normalizeClosedSpecialties,
+  normalizeMaxConcurrentInProgress,
   normalizeSpecialty,
   patientHasSpecialty,
   registrationPayload,
@@ -130,6 +133,7 @@ function staffOverview(state) {
       publicView: state.publicView,
       registrationOpen: state.registrationOpen,
       closedSpecialties: normalizeClosedSpecialties(state.closedSpecialties),
+      maxConcurrentInProgress: normalizeMaxConcurrentInProgress(state.maxConcurrentInProgress),
       updatedAt: state.updatedAt,
     },
     publicViewLabels: PUBLIC_VIEW_LABELS,
@@ -385,6 +389,20 @@ export function createApp() {
         return res.status(400).json({ error: 'registrationOpen must be true or false.' });
       }
       state.registrationOpen = body.registrationOpen;
+    }
+    if (body.maxConcurrentInProgress !== undefined) {
+      const raw = body.maxConcurrentInProgress;
+      const value = typeof raw === 'string' && raw.trim() === '' ? NaN : Number(raw);
+      if (
+        !Number.isInteger(value) ||
+        value < MIN_CONCURRENT_IN_PROGRESS ||
+        value > MAX_CONCURRENT_IN_PROGRESS
+      ) {
+        return res.status(400).json({
+          error: `maxConcurrentInProgress must be a whole number between ${MIN_CONCURRENT_IN_PROGRESS} and ${MAX_CONCURRENT_IN_PROGRESS}.`,
+        });
+      }
+      state.maxConcurrentInProgress = value;
     }
     if (body.closedSpecialties !== undefined) {
       if (!Array.isArray(body.closedSpecialties)) {

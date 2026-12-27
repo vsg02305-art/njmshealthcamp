@@ -1,5 +1,14 @@
 import crypto from 'node:crypto';
-import { SLOTS, SPECIALTIES, EVENT, MIN_SLOT_CAPACITY, MAX_SLOT_CAPACITY } from './constants.js';
+import {
+  SLOTS,
+  SPECIALTIES,
+  EVENT,
+  MIN_SLOT_CAPACITY,
+  MAX_SLOT_CAPACITY,
+  MIN_CONCURRENT_IN_PROGRESS,
+  MAX_CONCURRENT_IN_PROGRESS,
+  DEFAULT_MAX_CONCURRENT_IN_PROGRESS,
+} from './constants.js';
 import { getState, save } from './store.js';
 
 export const GENDERS = ['Male', 'Female', 'Other'];
@@ -627,6 +636,30 @@ export function buildCoordinatorDashboard(state) {
   };
 }
 
+export function normalizeMaxConcurrentInProgress(value, fallback = DEFAULT_MAX_CONCURRENT_IN_PROGRESS) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(
+    MAX_CONCURRENT_IN_PROGRESS,
+    Math.max(MIN_CONCURRENT_IN_PROGRESS, Math.round(num)),
+  );
+}
+
+function publicActivePatient(patient) {
+  const ids = patientSpecialtyIds(patient);
+  const activeShorts = ids.map((id) => (specialtyById(id) || {}).short || id);
+  const activeDoctors = ids.map((id) => (specialtyById(id) || {}).doctor).filter(Boolean);
+  return {
+    token: patient.token,
+    maskedName: maskName(patient.name),
+    specialtyId: ids[0] || patient.specialty,
+    specialtyIds: ids,
+    specialtyLabel: activeShorts.join(' + ') || patient.specialty,
+    doctor: activeDoctors.join(', '),
+    calledAt: patient.calledAt,
+  };
+}
+
 export function buildPublicStatus(state) {
   const patients = state.patients;
   const total = patients.length;
@@ -637,9 +670,19 @@ export function buildPublicStatus(state) {
   const progressPercent = total ? Math.round((completed / total) * 100) : 0;
 
   const current = latest(inProgress);
+  const activePatients = [...inProgress].sort((a, b) => {
+    const timeDiff = (Date.parse(b.calledAt || 0) || 0) - (Date.parse(a.calledAt || 0) || 0);
+    return timeDiff !== 0 ? timeDiff : Number(b.token) - Number(a.token);
+  });
   const specialties = SPECIALTIES.map((sp) => {
     const mine = patients.filter((p) => specializesIn(p, sp.id));
-    const currentForSpecialty = latest(mine.filter((p) => p.status === 'in-progress'));
+    const activeForSpecialty = [...mine]
+      .filter((p) => p.status === 'in-progress')
+      .sort((a, b) => {
+        const timeDiff = (Date.parse(b.calledAt || 0) || 0) - (Date.parse(a.calledAt || 0) || 0);
+        return timeDiff !== 0 ? timeDiff : Number(b.token) - Number(a.token);
+      });
+    const currentForSpecialty = activeForSpecialty[0] || null;
     const nextWaiting = lowestToken(mine.filter((p) => p.status === 'waiting'));
     return {
       id: sp.id,
@@ -651,6 +694,7 @@ export function buildPublicStatus(state) {
       current: currentForSpecialty
         ? { token: currentForSpecialty.token, maskedName: maskName(currentForSpecialty.name), calledAt: currentForSpecialty.calledAt }
         : null,
+      currentPatients: activeForSpecialty.map(publicActivePatient),
       nextToken: nextWaiting ? nextWaiting.token : null,
       completed: mine.filter((p) => p.status === 'completed').length,
       waiting: mine.filter((p) => p.status === 'waiting').length,
@@ -681,6 +725,8 @@ export function buildPublicStatus(state) {
     completed,
     waiting,
     inProgress: inProgress.length,
+    inProgressPatients: activePatients.map(publicActivePatient),
+    maxConcurrentInProgress: normalizeMaxConcurrentInProgress(state.maxConcurrentInProgress),
     absent,
     progressPercent,
     currentlyServing: current
@@ -707,14 +753,23 @@ export function callNextForSpecialty(state, specialtyInput) {
   const specialtyId = normalizeSpecialty(specialtyInput);
   if (!specialtyId) return fail(400, 'invalid_specialty', 'Choose a valid specialty to call the next patient.');
   const sp = specialtyById(specialtyId);
-  const active = state.patients.find((p) => specializesIn(p, specialtyId) && p.status === 'in-progress');
-  if (active) {
-    return fail(
-      409,
-      'consultation_in_progress',
-      `Token #${active.token} is still in consultation for ${sp.short}. Mark it completed or absent before calling the next patient.`,
-      { activeToken: active.token },
-    );
+  const activePatients = state.patients
+    .filter((p) => specializesIn(p, specialtyId) && p.status === 'in-progress')
+    .sort((a, b) => Number(a.token) - Number(b.token));
+  const maxConcurrent = normalizeMaxConcurrentInProgress(state.maxConcurrentInProgress);
+  if (activePatients.length >= maxConcurrent) {
+    const active = activePatients[0];
+    const message =
+      maxConcurrent === 1
+        ? `Token #${active.token} is still in consultation for ${sp.short}. Mark it completed or absent before calling the next patient.`
+        : `${maxConcurrent} consultations are already in progress for ${sp.short} (Tokens ${activePatients
+            .map((p) => `#${p.token}`)
+            .join(', ')}). Mark one completed or absent before calling the next patient.`;
+    return fail(409, 'consultation_in_progress', message, {
+      activeToken: active.token,
+      activeTokens: activePatients.map((p) => p.token),
+      maxConcurrentInProgress: maxConcurrent,
+    });
   }
   const nextPatient = lowestToken(state.patients.filter((p) => specializesIn(p, specialtyId) && p.status === 'waiting'));
   if (!nextPatient) return fail(404, 'no_waiting_patients', `No patients are waiting for ${sp.short}.`);
@@ -743,16 +798,35 @@ export function callSpecificPatient(state, patientId, { ignoreExisting = false }
   const selectedIds = patientSpecialtyIds(patient);
   const primaryId = selectedIds[0] || patient.specialty;
   const sp = specialtyById(primaryId) || { short: patient.specialty };
-  const active = state.patients.find(
-    (p) => p.specialty === patient.specialty && p.status === 'in-progress' && p.id !== patient.id && specializesIn(p, patient.specialty),
-  );
-  if (active && !ignoreExisting) {
-    return fail(
-      409,
-      'consultation_in_progress',
-      `Token #${active.token} is still in consultation for ${patientShortNames(active)}. Mark it completed or absent first.`,
-      { activeToken: active.token },
-    );
+  const maxConcurrent = normalizeMaxConcurrentInProgress(state.maxConcurrentInProgress);
+  const specialtyIds = selectedIds.length ? selectedIds : [primaryId];
+  const activePatients = state.patients
+    .filter(
+      (p) =>
+        p.id !== patient.id &&
+        p.status === 'in-progress' &&
+        specialtyIds.some((id) => patientHasSpecialty(p, id)),
+    )
+    .sort((a, b) => Number(a.token) - Number(b.token));
+  let blockingActive = null;
+  let blockingSpecialty = null;
+  for (const id of specialtyIds) {
+    const activeForSpecialty = activePatients.filter((p) => patientHasSpecialty(p, id));
+    if (activeForSpecialty.length >= maxConcurrent) {
+      blockingActive = activeForSpecialty[0];
+      blockingSpecialty = specialtyById(id) || { short: patientShortNames(patient) };
+      break;
+    }
+  }
+  if (blockingActive && !ignoreExisting) {
+    const message =
+      maxConcurrent === 1
+        ? `Token #${blockingActive.token} is still in consultation for ${patientShortNames(blockingActive)}. Mark it completed or absent first.`
+        : `${maxConcurrent} consultations are already in progress for ${blockingSpecialty.short}. Mark one completed or absent first.`;
+    return fail(409, 'consultation_in_progress', message, {
+      activeToken: blockingActive.token,
+      maxConcurrentInProgress: maxConcurrent,
+    });
   }
   patient.status = 'in-progress';
   patient.calledAt = new Date().toISOString();

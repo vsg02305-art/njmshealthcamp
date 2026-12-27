@@ -960,6 +960,11 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
   const rawQuery = search.trim();
   const publicPatients = Array.isArray(status?.patients) ? status.patients : [];
   const filteredPatients = filterQueuePatients(publicPatients, rawQuery);
+  const activePatients = Array.isArray(status?.inProgressPatients)
+    ? status.inProgressPatients
+    : status?.currentlyServing
+      ? [status.currentlyServing]
+      : [];
 
   return (
     <PublicShell event={event} state={state}>
@@ -1072,16 +1077,22 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
               </div>
 
               <div className="card" style={{ marginBottom: 18 }}>
-                <h3 style={{ marginBottom: 10 }}>Currently Serving</h3>
-                {status.currentlyServing ? (
-                  <div className="now-serving">
-                    <div className="token">Token {status.currentlyServing.token}</div>
-                    <div>
-                      <div className="name">{status.currentlyServing.maskedName}</div>
-                      <div className="muted">
-                        {status.currentlyServing.specialtyLabel} · {status.currentlyServing.doctor}
+                <h3 style={{ marginBottom: 10 }}>
+                  Currently Serving{activePatients.length > 1 ? ` (${activePatients.length})` : ''}
+                </h3>
+                {activePatients.length > 0 ? (
+                  <div style={{ display: 'grid', gap: 12 }}>
+                    {activePatients.map((active) => (
+                      <div className="now-serving" key={`${active.token}-${active.calledAt || ''}`}>
+                        <div className="token">Token {active.token}</div>
+                        <div>
+                          <div className="name">{active.maskedName}</div>
+                          <div className="muted">
+                            {active.specialtyLabel} · {active.doctor}
+                          </div>
+                        </div>
                       </div>
-                    </div>
+                    ))}
                   </div>
                 ) : (
                   <p className="muted" style={{ margin: 0 }}>
@@ -1102,7 +1113,13 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
               </div>
 
               <div className="specialty-cards">
-                {status.specialties.map((sp) => (
+                {status.specialties.map((sp) => {
+                  const specActive = Array.isArray(sp.currentPatients)
+                    ? sp.currentPatients
+                    : sp.current
+                      ? [sp.current]
+                      : [];
+                  return (
                   <article className="spec-card" key={sp.id}>
                     <div className="spec-head">
                       {sp.photo ? <img className="spec-photo" src={sp.photo} alt={sp.doctor} loading="lazy" /> : null}
@@ -1114,12 +1131,18 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                       </div>
                     </div>
                     <div className="spec-current">
-                      <div className="muted small">Current Token</div>
-                      {sp.current ? (
-                        <>
-                          <div className="token-number">Token {sp.current.token}</div>
-                          <div className="token-name">{sp.current.maskedName}</div>
-                        </>
+                      <div className="muted small">
+                        {specActive.length > 1 ? `Current Tokens (${specActive.length})` : 'Current Token'}
+                      </div>
+                      {specActive.length > 0 ? (
+                        <div style={{ display: 'grid', gap: 8 }}>
+                          {specActive.map((active) => (
+                            <div key={`${active.token}-${active.calledAt || ''}`}>
+                              <div className="token-number">Token {active.token}</div>
+                              <div className="token-name">{active.maskedName}</div>
+                            </div>
+                          ))}
+                        </div>
                       ) : (
                         <>
                           <div className="token-number" style={{ fontSize: 24, color: 'var(--muted)' }}>
@@ -1144,7 +1167,8 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                       </div>
                     </div>
                   </article>
-                ))}
+                  );
+                })}
               </div>
 
               <p className="small muted" style={{ marginTop: 14, marginBottom: 0 }}>

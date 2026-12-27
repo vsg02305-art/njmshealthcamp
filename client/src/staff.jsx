@@ -310,6 +310,11 @@ function ControlConsole({ data, perform, busy }) {
   const [waAutoSend, setWaAutoSend] = useState(!data.whatsapp || data.whatsapp.autoSend !== false);
   const [waNotice, setWaNotice] = useState(null);
   const [savingWa, setSavingWa] = useState(false);
+  const [maxProgressDraft, setMaxProgressDraft] = useState(() =>
+    String(data.state?.maxConcurrentInProgress ?? 1),
+  );
+  const [queueLimitNotice, setQueueLimitNotice] = useState(null);
+  const [savingQueueLimit, setSavingQueueLimit] = useState(false);
   const provider = data.notificationProvider || {};
   const state = data.state;
   const ps = data.publicStatus;
@@ -369,6 +374,38 @@ function ControlConsole({ data, perform, busy }) {
       setWaNotice({
         type: 'error',
         text: (res.error && res.error.message) || 'Unable to save WhatsApp settings.',
+      });
+    }
+  }
+
+  async function saveMaxInProgress(e) {
+    e.preventDefault();
+    setQueueLimitNotice(null);
+    const value = Number(maxProgressDraft);
+    if (!Number.isInteger(value) || value < 1 || value > 20) {
+      setQueueLimitNotice({ type: 'error', text: 'Enter a whole number between 1 and 20.' });
+      return;
+    }
+    setSavingQueueLimit(true);
+    const res = await perform(() =>
+      apiRequest('/api/staff/state', {
+        method: 'PUT',
+        staff: true,
+        body: { maxConcurrentInProgress: value },
+      }),
+    );
+    setSavingQueueLimit(false);
+    if (res.ok) {
+      const saved = res.result.state?.maxConcurrentInProgress ?? value;
+      setMaxProgressDraft(String(saved));
+      setQueueLimitNotice({
+        type: 'success',
+        text: `Simultaneous consultations updated — up to ${saved} patient${saved === 1 ? '' : 's'} per department can be In-Progress at the same time.`,
+      });
+    } else {
+      setQueueLimitNotice({
+        type: 'error',
+        text: (res.error && res.error.message) || 'Unable to update simultaneous consultation limit.',
       });
     }
   }
@@ -533,6 +570,44 @@ function ControlConsole({ data, perform, busy }) {
             );
           })}
         </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <h3>Simultaneous Consultations</h3>
+        <p className="small muted">
+          Choose how many patients per department can be marked In-Progress at the same time. The default is 1. Raise
+          this when a department can attend to multiple patients in parallel.
+        </p>
+        {queueLimitNotice && (
+          <div className={`alert ${queueLimitNotice.type === 'error' ? 'alert-error' : 'alert-success'}`} role="status">
+            {queueLimitNotice.text}
+          </div>
+        )}
+        <form onSubmit={saveMaxInProgress}>
+          <div className="field" style={{ maxWidth: 360 }}>
+            <label htmlFor="max-concurrent-in-progress">Maximum patients In-Progress per department</label>
+            <input
+              id="max-concurrent-in-progress"
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="20"
+              step="1"
+              value={maxProgressDraft}
+              disabled={busy || savingQueueLimit}
+              onChange={(e) => setMaxProgressDraft(e.target.value)}
+            />
+            <span className="small muted">
+              Set between 1 and 20. Call Next stays available until this many patients are In-Progress for that
+              department.
+            </span>
+          </div>
+          <div className="btn-row" style={{ marginTop: 12 }}>
+            <button type="submit" className="btn btn-primary" disabled={busy || savingQueueLimit}>
+              {savingQueueLimit ? 'Saving…' : 'Save Limit'}
+            </button>
+          </div>
+        </form>
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
@@ -899,16 +974,25 @@ function QueueConsole({ data, perform, busy }) {
         <h3>Doctor Consoles — Call Next</h3>
         <p className="small muted">
           Call Next moves the lowest-token waiting patient of that specialty to In-Progress, updates the public display
-          and sends turn notifications.
+          and sends turn notifications. Multiple patients can be In-Progress per department according to the limit in
+          Control Console.
         </p>
         <div className="callnext-grid">
           {specialties.map((sp) => {
             const st = (data.publicStatus.specialties || []).find((s) => s.id === sp.id) || {
               waiting: 0,
               current: null,
+              currentPatients: [],
               nextToken: null,
               completed: 0,
             };
+            const activeList = Array.isArray(st.currentPatients)
+              ? st.currentPatients
+              : st.current
+                ? [st.current]
+                : [];
+            const maxConcurrent = Number(data.state?.maxConcurrentInProgress) || 1;
+            const limitReached = activeList.length >= maxConcurrent;
             return (
               <div className="callnext-card" key={sp.id}>
                 <div>
@@ -916,25 +1000,27 @@ function QueueConsole({ data, perform, busy }) {
                   <p className="small muted" style={{ margin: '4px 0 0' }}>
                     {sp.doctor} · {sp.department}
                   </p>
-                  {st.current ? (
-                    <p className="small" style={{ margin: '8px 0 0' }}>
-                      <strong>Now serving:</strong> Token #{st.current.token} · {st.current.maskedName}
-                    </p>
+                  {activeList.length > 0 ? (
+                    activeList.map((active) => (
+                      <p key={`${active.token}-${active.calledAt || ''}`} className="small" style={{ margin: '8px 0 0' }}>
+                        <strong>Now serving:</strong> Token #{active.token} · {active.maskedName}
+                      </p>
+                    ))
                   ) : (
                     <p className="small muted" style={{ margin: '8px 0 0' }}>
                       No active consultation
                     </p>
                   )}
                   <p className="small muted" style={{ margin: '2px 0 0' }}>
-                    {st.waiting} waiting · {st.completed} completed
-                    {st.nextToken != null ? ` · next token #${st.nextToken}` : ''}
+                    {st.waiting} waiting · {st.completed} completed · {activeList.length}/{maxConcurrent} in progress
+                    {st.nextToken != null && !limitReached ? ` · next token #${st.nextToken}` : ''}
                   </p>
                 </div>
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={busy || !st.waiting || Boolean(st.current)}
-                  title={st.current ? 'Mark the current consultation completed or absent first' : ''}
+                  disabled={busy || !st.waiting || limitReached}
+                  title={limitReached ? `Limit of ${maxConcurrent} in-progress consultations reached` : ''}
                   onClick={() => callNext(sp.id)}
                 >
                   Call Next

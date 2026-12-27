@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createPostgresBackend } from './persistence.js';
-import { SPECIALTIES } from './constants.js';
+import {
+  SPECIALTIES,
+  MIN_CONCURRENT_IN_PROGRESS,
+  MAX_CONCURRENT_IN_PROGRESS,
+  DEFAULT_MAX_CONCURRENT_IN_PROGRESS,
+} from './constants.js';
 
 const SPECIALTY_IDS = new Set(SPECIALTIES.map((item) => item.id));
 import { DEFAULT_CAMP_WHATSAPP_NUMBER, LEGACY_CAMP_WHATSAPP_NUMBER } from './whatsapp.js';
@@ -36,6 +41,7 @@ function defaults() {
     publicView: 'registration',
     registrationOpen: true,
     closedSpecialties: [],
+    maxConcurrentInProgress: DEFAULT_MAX_CONCURRENT_IN_PROGRESS,
     slotCapacities: {},
     tokenSeq: 0,
     patients: [],
@@ -58,6 +64,10 @@ function normalizeState(raw) {
   const next = { ...defaults(), ...parsed };
   if (!Array.isArray(next.patients)) next.patients = [];
   if (!Array.isArray(next.outbox)) next.outbox = [];
+  const rawConcurrent = Number(next.maxConcurrentInProgress);
+  next.maxConcurrentInProgress = Number.isFinite(rawConcurrent)
+    ? Math.min(MAX_CONCURRENT_IN_PROGRESS, Math.max(MIN_CONCURRENT_IN_PROGRESS, Math.round(rawConcurrent)))
+    : DEFAULT_MAX_CONCURRENT_IN_PROGRESS;
   if (!Array.isArray(next.closedSpecialties)) next.closedSpecialties = [];
   next.closedSpecialties = [...new Set(next.closedSpecialties.map((id) => String(id || '').trim().toLowerCase()))].filter((id) =>
     SPECIALTY_IDS.has(id),

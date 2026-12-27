@@ -1,3 +1,7 @@
+export const MIN_CONCURRENT_IN_PROGRESS = 1;
+export const MAX_CONCURRENT_IN_PROGRESS = 20;
+export const DEFAULT_MAX_CONCURRENT_IN_PROGRESS = 1;
+
 export const EVENT = {
   appName: 'NJMS Arogya Health Camp 2026',
   title: 'NJMS Arogya Health Camp 2026',
