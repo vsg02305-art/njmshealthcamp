@@ -281,10 +281,117 @@ function InactiveNotice({ event, state, requested }) {
   );
 }
 
+function PublicStatsGrid({ status }) {
+  if (!status) return null;
+  const specialties = Array.isArray(status.specialties) ? status.specialties : [];
+  return (
+    <>
+      <div className="stat-grid">
+        <div className="stat">
+          <span className="stat-label">Total Registered</span>
+          <span className="stat-value">{status.total ?? 0}</span>
+          <span className="stat-note">across all specialties</span>
+        </div>
+        <div className="stat">
+          <span className="stat-label">Completed / Evaluated</span>
+          <span className="stat-value">{status.completed ?? 0}</span>
+          <span className="stat-note">consultations finished</span>
+        </div>
+        <div className="stat">
+          <span className="stat-label">Waiting</span>
+          <span className="stat-value">{status.waiting ?? 0}</span>
+          <span className="stat-note">
+            {status.inProgress ?? 0} in progress · {status.absent ?? 0} absent
+          </span>
+        </div>
+        <div className="stat maroon">
+          <span className="stat-label">Consultation Progress</span>
+          <span className="stat-value">{status.progressPercent ?? 0}%</span>
+          <span className="stat-note">completed out of registered</span>
+        </div>
+      </div>
+      {specialties.length > 0 && (
+        <div className="grid-3" style={{ marginBottom: 18 }}>
+          {specialties.map((sp) => (
+            <div className="card" key={sp.id}>
+              <span className="eyebrow">{sp.short || sp.formLabel || sp.id}</span>
+              <h3 style={{ marginBottom: 6 }}>{sp.registered ?? 0} registered</h3>
+              <p className="small muted" style={{ marginBottom: 0 }}>
+                {sp.completed ?? 0} completed · {sp.waiting ?? 0} waiting · {sp.inProgress ?? 0} in progress
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function CampCompletedPage({ event: eventProp, state: stateProp }) {
+  const { data: boot, error, refresh } = usePolling(() => apiRequest('/api/public/bootstrap'), 15000);
+  const event = eventProp || boot?.event || FALLBACK_EVENT;
+  const state = stateProp || boot?.state || null;
+  const stats = boot?.stats || null;
+
+  return (
+    <PublicShell event={event} state={state}>
+      <section className="section">
+        <div className="container">
+          <div
+            className="card"
+            style={{
+              textAlign: 'center',
+              marginBottom: 18,
+              borderColor: 'var(--gold, #c79a2b)',
+              boxShadow: '0 10px 30px rgba(120, 20, 20, 0.08)',
+            }}
+          >
+            <span className="eyebrow">Live Queue Offline</span>
+            <h2>Camp Successfully Completed</h2>
+            <p style={{ fontSize: '1.45rem', fontWeight: 700, color: 'var(--maroon-700)', margin: '8px 0' }}>
+              Thank you everyone for your participation.
+            </p>
+            <p className="muted" style={{ marginBottom: 0 }}>
+              {event.title} · {event.date} · {event.venue}
+            </p>
+          </div>
+
+          {error && !boot ? (
+            <PublicError error={error} onRetry={refresh} />
+          ) : !stats ? (
+            <LoadingBlock label="Loading camp statistics…" />
+          ) : (
+            <>
+              <div className="section-head">
+                <div>
+                  <span className="eyebrow">Camp Statistics</span>
+                  <h2>Camp at a Glance</h2>
+                  <p>The camp is completed and the live queue is now offline. Here are the final statistics.</p>
+                </div>
+                <button type="button" className="btn btn-outline btn-sm" onClick={refresh}>
+                  Refresh
+                </button>
+              </div>
+              <PublicStatsGrid status={stats} />
+              <div className="card" style={{ marginBottom: 0 }}>
+                <h3>Thank You</h3>
+                <p className="muted" style={{ marginBottom: 0 }}>
+                  Thank you everyone for your participation.
+                </p>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+    </PublicShell>
+  );
+}
+
 export function ClosedPage() {
   const { data, loading, error, refresh } = usePolling(() => apiRequest('/api/public/state'), 15000);
   if (loading) return <LoadingBlock label="Loading camp status…" />;
   if (error) return <PublicError error={error} onRetry={refresh} />;
+  if (data.campCompleted) return <CampCompletedPage event={data.event} state={data} />;
   if (data.publicView !== 'closed') {
     return <Navigate to={data.publicView === 'queue' ? '/queue' : '/register'} replace />;
   }
@@ -340,7 +447,13 @@ export function PublicStateGateway() {
   const { data, loading, error, refresh } = usePolling(() => apiRequest('/api/public/state'), 0);
   if (loading) return <LoadingBlock label="Loading camp portal…" />;
   if (error) return <PublicError error={error} onRetry={refresh} />;
-  const target = data.publicView === 'registration' ? '/register' : data.publicView === 'queue' ? '/queue' : '/closed';
+  const target = data.campCompleted
+    ? '/queue'
+    : data.publicView === 'registration'
+      ? '/register'
+      : data.publicView === 'queue'
+        ? '/queue'
+        : '/closed';
   return <Navigate to={target} replace />;
 }
 
@@ -348,6 +461,7 @@ export function RegistrationGate() {
   const { data, loading, error, refresh } = usePolling(() => apiRequest('/api/public/state'), 15000);
   if (loading) return <LoadingBlock label="Loading camp registration…" />;
   if (error) return <PublicError error={error} onRetry={refresh} />;
+  if (data.campCompleted) return <CampCompletedPage event={data.event} state={data} />;
   if (data.publicView !== 'registration') {
     return (
       <PublicShell event={data.event} state={data}>
@@ -511,6 +625,18 @@ export function RegistrationPage() {
   return (
     <PublicShell event={event} state={state}>
       <EventHero event={event} />
+      <section className="section">
+        <div className="container">
+          <div className="section-head">
+            <div>
+              <span className="eyebrow">Live Camp Statistics</span>
+              <h2>Camp Statistics</h2>
+              <p>Live registration and consultation progress for {event.title}.</p>
+            </div>
+          </div>
+          {boot?.stats ? <PublicStatsGrid status={boot.stats} /> : <LoadingBlock label="Loading camp statistics…" />}
+        </div>
+      </section>
       <section className="section">
         <div className="container">
           <div className="section-head">
@@ -933,6 +1059,7 @@ export function LiveQueueGate() {
   const { data, loading, error, refresh } = usePolling(() => apiRequest('/api/public/state'), 15000);
   if (loading) return <LoadingBlock label="Loading live camp status…" />;
   if (error) return <PublicError error={error} onRetry={refresh} />;
+  if (data.campCompleted) return <CampCompletedPage event={data.event} state={data} />;
   if (data.publicView !== 'queue') {
     return (
       <PublicShell event={data.event} state={data}>
