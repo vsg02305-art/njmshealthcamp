@@ -1371,8 +1371,8 @@ function QueueConsole({ data, perform, busy }) {
                     <td>
                       <div className="row-actions">
                         {p.status === 'waiting' && (
-                          <button type="button" className="btn btn-primary btn-xs" disabled={busy} onClick={() => patientAction(p, 'call')}>
-                            Call
+                          <button type="button" className="btn btn-primary btn-xs" disabled={busy} onClick={() => patientAction(p, 'complete')}>
+                            Mark Completed
                           </button>
                         )}
                         {p.status === 'in-progress' && (

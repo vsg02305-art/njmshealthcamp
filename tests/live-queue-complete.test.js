@@ -198,3 +198,24 @@ test('Live Queue Status completes an active token and unlocks the next consultat
   });
   assert.equal(invalid.status, 400);
 });
+
+test('Staff Live Queue Console completes a waiting patient directly via patient completion endpoint', async (t) => {
+  seedEntPatients(2);
+  const base = await startServer(t);
+  const headers = await staffHeaders(base);
+  const waiting = getState().patients.find((patient) => patient.token === 1);
+
+  const completed = await fetch(`${base}/api/staff/patients/${waiting.id}/complete`, {
+    method: 'POST',
+    headers,
+  });
+  assert.equal(completed.status, 200);
+  const completedBody = await completed.json();
+  assert.equal(completedBody.patient.token, 1);
+  assert.equal(completedBody.patient.status, 'completed');
+  assert.equal(completedBody.patient.calledAt, null);
+  assert.equal(completedBody.publicStatus.inProgress, 0);
+  assert.equal(completedBody.publicStatus.waiting, 1);
+  assert.equal(completedBody.publicStatus.completed, 1);
+  assert.equal(getState().patients.find((patient) => patient.token === 2).status, 'waiting');
+});

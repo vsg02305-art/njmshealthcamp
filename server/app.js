@@ -505,7 +505,7 @@ export function createApp() {
   });
 
   app.post('/api/staff/patients/:id/complete', requireStaff, (req, res) => {
-    const result = finishPatient(getState(), req.params.id, 'completed');
+    const result = finishPatient(getState(), req.params.id, 'completed', { allowWaiting: true });
     if (!result.ok) return res.status(result.status).json({ error: result.error, code: result.code });
     return res.json({ patient: result.patient, publicStatus: buildPublicStatus(getState()) });
   });
