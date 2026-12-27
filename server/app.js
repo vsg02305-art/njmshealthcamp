@@ -106,16 +106,38 @@ function campBootstrap(state) {
   const { slots, allSlotsFull } = slotAvailability(state);
   const provider = publicProviderStatus();
   const closedSpecialties = normalizeClosedSpecialties(state.closedSpecialties);
+  const publicStatus = buildPublicStatus(state);
+  const publicStats = {
+    total: publicStatus.total,
+    completed: publicStatus.completed,
+    waiting: publicStatus.waiting,
+    inProgress: publicStatus.inProgress,
+    absent: publicStatus.absent,
+    progressPercent: publicStatus.progressPercent,
+    specialties: publicStatus.specialties.map((sp) => ({
+      id: sp.id,
+      short: sp.short,
+      formLabel: sp.formLabel,
+      registered: sp.registered,
+      completed: sp.completed,
+      waiting: sp.waiting,
+      inProgress: sp.inProgress,
+    })),
+    generatedAt: publicStatus.generatedAt,
+  };
   return {
     state: {
       publicView: state.publicView,
       registrationOpen: state.registrationOpen,
+      campCompleted: Boolean(state.campCompleted),
       closedSpecialties: closedSpecialties.length ? closedSpecialties : null,
     },
     event: EVENT,
     slots,
     specialties: availableSpecialties(state),
     allSlotsFull,
+    campCompleted: Boolean(state.campCompleted),
+    stats: publicStats,
     totalCapacity: totalCapacity(state),
     notificationProvider: provider,
     whatsapp: {
@@ -132,6 +154,7 @@ function staffOverview(state) {
     state: {
       publicView: state.publicView,
       registrationOpen: state.registrationOpen,
+      campCompleted: Boolean(state.campCompleted),
       closedSpecialties: normalizeClosedSpecialties(state.closedSpecialties),
       maxConcurrentInProgress: normalizeMaxConcurrentInProgress(state.maxConcurrentInProgress),
       updatedAt: state.updatedAt,
@@ -240,12 +263,14 @@ export function createApp() {
       // Top-level fields are what the web client reads.
       publicView: state.publicView,
       registrationOpen: state.registrationOpen,
+      campCompleted: Boolean(state.campCompleted),
       publicViewLabel,
       event: EVENT,
       // Nested envelope mirrors the same state for API consumers that expect a state object.
       state: {
         publicView: state.publicView,
         registrationOpen: state.registrationOpen,
+        campCompleted: Boolean(state.campCompleted),
         publicViewLabel,
         updatedAt: state.updatedAt || null,
       },
@@ -389,6 +414,13 @@ export function createApp() {
         return res.status(400).json({ error: 'registrationOpen must be true or false.' });
       }
       state.registrationOpen = body.registrationOpen;
+    }
+    if (body.campCompleted !== undefined) {
+      if (typeof body.campCompleted !== 'boolean') {
+        return res.status(400).json({ error: 'campCompleted must be true or false.' });
+      }
+      state.campCompleted = body.campCompleted;
+      if (body.campCompleted) state.registrationOpen = false;
     }
     if (body.maxConcurrentInProgress !== undefined) {
       const raw = body.maxConcurrentInProgress;

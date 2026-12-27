@@ -40,6 +40,7 @@ function defaults() {
     version: 2,
     publicView: 'registration',
     registrationOpen: true,
+    campCompleted: false,
     closedSpecialties: [],
     maxConcurrentInProgress: DEFAULT_MAX_CONCURRENT_IN_PROGRESS,
     slotCapacities: {},
@@ -64,6 +65,8 @@ function normalizeState(raw) {
   const next = { ...defaults(), ...parsed };
   if (!Array.isArray(next.patients)) next.patients = [];
   if (!Array.isArray(next.outbox)) next.outbox = [];
+  next.campCompleted = next.campCompleted === true;
+  if (next.campCompleted) next.registrationOpen = false;
   const rawConcurrent = Number(next.maxConcurrentInProgress);
   next.maxConcurrentInProgress = Number.isFinite(rawConcurrent)
     ? Math.min(MAX_CONCURRENT_IN_PROGRESS, Math.max(MIN_CONCURRENT_IN_PROGRESS, Math.round(rawConcurrent)))

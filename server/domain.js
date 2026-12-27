@@ -595,6 +595,7 @@ export function buildCoordinatorDashboard(state) {
     state: {
       publicView: state.publicView,
       registrationOpen: Boolean(state.registrationOpen),
+      campCompleted: Boolean(state.campCompleted),
       updatedAt: state.updatedAt || null,
     },
     summary: {
@@ -739,6 +740,8 @@ export function buildPublicStatus(state) {
   return {
     publicView: state.publicView,
     registrationOpen: state.registrationOpen,
+    campCompleted: Boolean(state.campCompleted),
+    campStatus: state.campCompleted ? 'completed' : 'live',
     total,
     completed,
     waiting,
