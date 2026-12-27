@@ -913,7 +913,7 @@ export function RegistrationPage() {
 export function ConfirmationPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { data: liveState } = usePolling(() => apiRequest('/api/public/state'), 0);
+  const { data: liveState, loading: liveLoading } = usePolling(() => apiRequest('/api/public/state'), 0);
   const [stored] = useState(() => {
     if (location.state && location.state.registration) return location.state;
     try {
@@ -923,6 +923,9 @@ export function ConfirmationPage() {
       return null;
     }
   });
+
+  if (liveLoading && !liveState) return <LoadingBlock label="Loading camp status…" />;
+  if (liveState?.campCompleted) return <CampCompletedPage event={liveState.event} state={liveState} />;
 
   if (!stored || !stored.registration) {
     return (
@@ -1078,6 +1081,8 @@ export function LiveQueuePage({ event: eventProp, state: stateProp }) {
   const [search, setSearch] = useState('');
   const event = eventProp || boot?.event || FALLBACK_EVENT;
   const state = stateProp || boot?.state || null;
+
+  if (state?.campCompleted) return <CampCompletedPage event={event} state={state} />;
 
   return (
     <LiveQueueStatusView
