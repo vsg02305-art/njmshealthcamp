@@ -1315,6 +1315,35 @@ textarea {
   line-height: 1.2;
 }
 
+.token-chip-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.token-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fffdf9;
+}
+
+.token-chip-number {
+  font-family: var(--font-head);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--maroon-900);
+}
+
+.token-chip-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .queue-search-card {
   margin-bottom: 18px;
 }
@@ -1453,6 +1482,15 @@ textarea {
 
   .queue-search-list {
     max-height: 300px;
+  }
+
+  .token-chip-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .token-chip {
+    padding: 9px 10px;
   }
 }
 
