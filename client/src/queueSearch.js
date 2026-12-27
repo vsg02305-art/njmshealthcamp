@@ -95,7 +95,7 @@ export function filterStaffQueuePatients(patients, rawQuery, options = {}) {
     });
   }
 
-  const compactQuery = query.replace(/\s+/g, '');
+  const terms = query.split(/\s+/).filter(Boolean);
   return list.filter((patient) => {
     const text = buildStaffSearchText(patient, {
       specialtyById,
@@ -103,6 +103,7 @@ export function filterStaffQueuePatients(patients, rawQuery, options = {}) {
       sourceLabels,
       statusLabels,
     });
-    return text.includes(query) || text.replace(/\s+/g, '').includes(compactQuery);
+    const compactText = text.replace(/\s+/g, '');
+    return terms.every((term) => text.includes(term) || compactText.includes(term.replace(/\s+/g, '')));
   });
 }
