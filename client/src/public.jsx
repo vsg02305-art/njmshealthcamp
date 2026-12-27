@@ -89,17 +89,19 @@ export function SiteHeader({ event, state }) {
             {event.programme} · {event.organiser.name}
           </p>
         </div>
-        <nav className="header-links" aria-label="Public portal navigation">
-          <Link className={`header-link ${activeView === 'registration' ? 'active' : ''}`} to="/register">
-            Register
-          </Link>
-          <Link className={`header-link ${activeView === 'queue' ? 'active' : ''}`} to="/queue">
-            Live Queue
-          </Link>
-          <Link className="header-link" to="/staff">
-            Staff
-          </Link>
-        </nav>
+        {!state?.campCompleted && (
+          <nav className="header-links" aria-label="Public portal navigation">
+            <Link className={`header-link ${activeView === 'registration' ? 'active' : ''}`} to="/register">
+              Register
+            </Link>
+            <Link className={`header-link ${activeView === 'queue' ? 'active' : ''}`} to="/queue">
+              Live Queue
+            </Link>
+            <Link className="header-link" to="/staff">
+              Staff
+            </Link>
+          </nav>
+        )}
       </div>
     </header>
   );
@@ -346,7 +348,7 @@ export function CampCompletedPage({ event: eventProp, state: stateProp }) {
               boxShadow: '0 10px 30px rgba(120, 20, 20, 0.08)',
             }}
           >
-            <span className="eyebrow">Live Queue Offline</span>
+            <span className="eyebrow">Camp Closed · Live Queue Offline</span>
             <h2>Camp Successfully Completed</h2>
             <p style={{ fontSize: '1.45rem', fontWeight: 700, color: 'var(--maroon-700)', margin: '8px 0' }}>
               Thank you everyone for your participation.
@@ -448,7 +450,7 @@ export function PublicStateGateway() {
   if (loading) return <LoadingBlock label="Loading camp portal…" />;
   if (error) return <PublicError error={error} onRetry={refresh} />;
   const target = data.campCompleted
-    ? '/queue'
+    ? '/closed'
     : data.publicView === 'registration'
       ? '/register'
       : data.publicView === 'queue'

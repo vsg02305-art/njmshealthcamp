@@ -50,7 +50,7 @@ function seedPatients() {
   });
   assert.equal(first.ok, true);
   assert.equal(second.ok, true);
-  const finished = finishPatient(state, first.patient, { allowWaiting: true });
+  const finished = finishPatient(state, first.patient.id, 'completed', { allowWaiting: true });
   assert.equal(finished.ok, true);
   return state;
 }

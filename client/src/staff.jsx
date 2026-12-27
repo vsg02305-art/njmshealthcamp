@@ -714,29 +714,30 @@ function ControlConsole({ data, perform, busy }) {
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
-        <h3>Camp Completion &amp; Live Queue Offline</h3>
+        <h3>Camp Completion — Close All Public Pages</h3>
         <p className="small muted">
-          Mark the camp successfully completed to take the public Live Queue offline and show the thank-you completion
-          message with camp statistics. Online registration is stopped automatically.
+          Mark the camp successfully completed to make all public pages inactive (registration, live queue, and
+          confirmation) and show only the Camp Closed thank-you page with final statistics. Online registration is
+          stopped automatically. Staff access remains available.
         </p>
         {state.campCompleted ? (
           <div className="alert alert-success" role="status">
-            <strong>Camp Completed — Live Queue Offline.</strong> Public pages are showing the camp-success message and
-            statistics.
+            <strong>Camp Closed — All Public Pages Inactive.</strong> Public pages are showing only the thank-you message
+            and final statistics.
           </div>
         ) : (
           <div className="alert alert-warn" role="status">
-            <strong>Camp is active.</strong> The public Live Queue is online.
+            <strong>Camp is active.</strong> Registration and the public Live Queue are online.
           </div>
         )}
         <div className="btn-row" style={{ marginTop: 12 }}>
           {state.campCompleted ? (
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setCampCompleted(false)}>
-              Reopen Camp Portal
+              Reopen Public Pages
             </button>
           ) : (
             <button type="button" className="btn btn-gold" disabled={busy} onClick={() => setCampCompleted(true)}>
-              Mark Camp Completed &amp; Take Live Queue Offline
+              Mark Camp Completed &amp; Close All Public Pages
             </button>
           )}
         </div>
