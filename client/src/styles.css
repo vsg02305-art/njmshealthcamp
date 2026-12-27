@@ -1367,6 +1367,12 @@ textarea {
   margin-top: 12px;
 }
 
+.queue-search-summary {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+
 .queue-search-list {
   list-style: none;
   margin: 0;

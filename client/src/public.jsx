@@ -1017,11 +1017,6 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                       Search by token number or masked patient name to see the current queue status.
                     </p>
                   </div>
-                  {rawQuery && (
-                    <span className="badge badge-gold" role="status">
-                      {filteredPatients.length} of {publicPatients.length} found
-                    </span>
-                  )}
                 </div>
                 <div className="queue-search-row" role="search">
                   <input
@@ -1042,6 +1037,11 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                 </div>
                 {rawQuery && (
                   <div className="queue-search-results" role="status" aria-live="polite">
+                    <div className="queue-search-summary">
+                      <span className="badge badge-gold">
+                        {filteredPatients.length} of {publicPatients.length} found
+                      </span>
+                    </div>
                     {filteredPatients.length === 0 ? (
                       <p className="small muted queue-search-empty">
                         No patient found for “{rawQuery}”. Check the token number or masked name and try again.
