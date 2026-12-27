@@ -660,10 +660,28 @@ function publicActivePatient(patient) {
   };
 }
 
+function publicCompletedPatient(patient) {
+  const ids = patientSpecialtyIds(patient);
+  return {
+    token: patient.token,
+    maskedName: maskName(patient.name),
+    specialtyId: ids[0] || patient.specialty,
+    specialtyIds: ids,
+    specialtyLabel: patientSpecialtiesLabel(patient),
+    completedAt: patient.completedAt || null,
+  };
+}
+
 export function buildPublicStatus(state) {
   const patients = state.patients;
   const total = patients.length;
-  const completed = patients.filter((p) => p.status === 'completed').length;
+  const completedList = patients
+    .filter((p) => p.status === 'completed')
+    .sort((a, b) => {
+      const timeDiff = (Date.parse(b.completedAt || 0) || 0) - (Date.parse(a.completedAt || 0) || 0);
+      return timeDiff !== 0 ? timeDiff : Number(b.token) - Number(a.token);
+    });
+  const completed = completedList.length;
   const waiting = patients.filter((p) => p.status === 'waiting').length;
   const inProgress = patients.filter((p) => p.status === 'in-progress');
   const absent = patients.filter((p) => p.status === 'absent').length;
@@ -726,6 +744,7 @@ export function buildPublicStatus(state) {
     waiting,
     inProgress: inProgress.length,
     inProgressPatients: activePatients.map(publicActivePatient),
+    completedPatients: completedList.map(publicCompletedPatient),
     maxConcurrentInProgress: normalizeMaxConcurrentInProgress(state.maxConcurrentInProgress),
     absent,
     progressPercent,
