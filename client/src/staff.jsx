@@ -293,6 +293,185 @@ function StaffDashboard({ onLogout }) {
 
 /* ---------- Camp control & settings ---------- */
 
+function ActiveConsultationsPanel({ data, perform, busy }) {
+  const [completeSearch, setCompleteSearch] = useState('');
+  const [notice, setNotice] = useState(null);
+  const now = useNow(15000);
+
+  const patients = data.patients || [];
+  const specialties = data.specialties || [];
+  const slots = data.slots || [];
+  const sourceLabels = data.sourceLabels || {};
+  const statusLabels = data.statusLabels || {};
+
+  const activePatients = useMemo(
+    () => patients.filter((patient) => patient.status === 'in-progress'),
+    [patients],
+  );
+  const activeFiltered = useMemo(
+    () =>
+      filterCompletablePatients(activePatients, completeSearch, {
+        specialties,
+        slots,
+        sourceLabels,
+        statusLabels,
+      }),
+    [activePatients, completeSearch, specialties, slots, sourceLabels, statusLabels],
+  );
+  const hasCompleteSearch = completeSearch.trim().length > 0;
+
+  function specialtyShortList(patient) {
+    const ids =
+      Array.isArray(patient.specialties) && patient.specialties.length > 0
+        ? patient.specialties
+        : [patient.specialty];
+    return ids
+      .filter(Boolean)
+      .map((id) => {
+        const sp = specialties.find((s) => s.id === id);
+        return sp ? sp.short : id;
+      })
+      .join(', ');
+  }
+
+  async function patientAction(patient, action) {
+    setNotice(null);
+    const paths = {
+      complete: { path: `/api/staff/patients/${patient.id}/complete` },
+      absent: { path: `/api/staff/patients/${patient.id}/absent` },
+      recall: { path: `/api/staff/patients/${patient.id}/recall`, body: {} },
+    };
+    const target = paths[action];
+    const res = await perform(() =>
+      apiRequest(target.path, { method: 'POST', staff: true, body: target.body }),
+    );
+    if (!res.ok) {
+      setNotice({ type: 'error', text: (res.error && res.error.message) || 'Action failed.' });
+      return;
+    }
+    if (action === 'complete') {
+      setNotice({ type: 'success', text: `Token #${patient.token} — ${patient.name} marked Completed.` });
+    } else if (action === 'absent') {
+      setNotice({ type: 'warn', text: `Token #${patient.token} — ${patient.name} marked Absent (No-Show).` });
+    } else if (action === 'recall') {
+      const record = res.result.notification || {};
+      setNotice({
+        type: record.status === 'failed' ? 'warn' : 'success',
+        text:
+          record.status === 'failed'
+            ? `Turn call for Token #${patient.token} could not be delivered (${record.error || 'provider error'}). Logged in the outbox.`
+            : `Turn call re-sent for Token #${patient.token} — ${patient.name}.`,
+      });
+    }
+  }
+
+  return (
+    <>
+      {notice && (
+        <div className={`alert ${notice.type === 'error' ? 'alert-error' : notice.type === 'warn' ? 'alert-warn' : 'alert-success'}`} role="status">
+          {notice.text}
+        </div>
+      )}
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="queue-head">
+          <div>
+            <h3>Active Consultations — Mark Complete</h3>
+            <p className="small muted" style={{ margin: 0 }}>
+              {activePatients.length === 0
+                ? 'No patients are currently In-Progress. Use Call Next in Live Queue Console to start a consultation.'
+                : hasCompleteSearch
+                  ? `${activeFiltered.length} of ${activePatients.length} In-Progress patient${activePatients.length === 1 ? '' : 's'} shown`
+                  : `${activePatients.length} In-Progress patient${activePatients.length === 1 ? '' : 's'}`}
+            </p>
+          </div>
+          <div className="field queue-console-search" style={{ marginBottom: 0, minWidth: 240 }}>
+            <label htmlFor="staff-complete-search">Search In-Progress Patients</label>
+            <div className="staff-queue-search-row" role="search">
+              <input
+                id="staff-complete-search"
+                type="search"
+                value={completeSearch}
+                onChange={(e) => setCompleteSearch(e.target.value)}
+                placeholder="Token #, name, phone or specialty"
+                aria-label="Search in-progress patients to mark complete"
+                autoComplete="off"
+                inputMode="search"
+              />
+              {completeSearch && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => setCompleteSearch('')}
+                  aria-label="Clear active consultation search"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {activePatients.length === 0 ? (
+          <p className="small muted" style={{ margin: 0 }}>
+            No patients are currently In-Progress. Started consultations will appear here with a Mark Completed action.
+          </p>
+        ) : activeFiltered.length === 0 ? (
+          <p className="small muted" style={{ margin: 0 }}>
+            No In-Progress patients match this search. Try another token, name, phone number or specialty.
+          </p>
+        ) : (
+          <div className="active-complete-grid">
+            {activeFiltered.map((p) => {
+              const slot = slots.find((s) => s.id === p.slotId);
+              return (
+                <div className="active-complete-card" key={p.id}>
+                  <div>
+                    <div className="active-complete-top">
+                      <span className="eyebrow">Token #{p.token}</span>
+                      <StatusBadge status={p.status} label={statusLabels[p.status] || p.status} />
+                    </div>
+                    <h4>{p.name}</h4>
+                    <p className="small muted">
+                      {specialtyShortList(p)} · {slot ? slot.label : p.slotLabel || '—'} · {p.phone}
+                    </p>
+                    <p className="small muted">In consultation for {formatElapsed(p.calledAt, now)}</p>
+                  </div>
+                  <div className="row-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={busy}
+                      onClick={() => patientAction(p, 'complete')}
+                    >
+                      Mark Completed
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={busy}
+                      onClick={() => patientAction(p, 'absent')}
+                    >
+                      Mark Absent
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      disabled={busy}
+                      onClick={() => patientAction(p, 'recall')}
+                    >
+                      Resend Turn Call
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
 function viewDescription(id) {
   if (id === 'registration') return 'Patients can book timeslots and register online.';
   if (id === 'queue') return 'Visitors see live queue progress, serving tokens and specialty metrics.';
@@ -771,6 +950,8 @@ function ControlConsole({ data, perform, busy }) {
         </p>
       </div>
 
+      <ActiveConsultationsPanel data={data} perform={perform} busy={busy} />
+
       <div className="card" style={{ marginTop: 16 }}>
         <h3>Camp Summary</h3>
         <div className="stat-grid">
@@ -805,7 +986,6 @@ function ControlConsole({ data, perform, busy }) {
 function QueueConsole({ data, perform, busy }) {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
-  const [completeSearch, setCompleteSearch] = useState('');
   const [notice, setNotice] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
@@ -840,17 +1020,6 @@ function QueueConsole({ data, perform, busy }) {
   }, [specialtyFiltered, search, specialties, slots, sourceLabels, statusLabels]);
 
   const hasActiveFilters = filter !== 'all' || search.trim().length > 0;
-
-  const searchOptions = { specialties, slots, sourceLabels, statusLabels };
-  const activePatients = useMemo(
-    () => patients.filter((patient) => patient.status === 'in-progress'),
-    [patients],
-  );
-  const activeFiltered = useMemo(
-    () => filterCompletablePatients(activePatients, completeSearch, searchOptions),
-    [activePatients, completeSearch, specialties, slots, sourceLabels, statusLabels],
-  );
-  const hasCompleteSearch = completeSearch.trim().length > 0;
 
   function specialtyShort(id) {
     const sp = specialties.find((s) => s.id === id);
@@ -1052,105 +1221,6 @@ function QueueConsole({ data, perform, busy }) {
             );
           })}
         </div>
-      </div>
-
-      <div className="card" style={{ marginTop: 16 }}>
-        <div className="queue-head">
-          <div>
-            <h3>Active Consultations — Mark Complete</h3>
-            <p className="small muted" style={{ margin: 0 }}>
-              {activePatients.length === 0
-                ? 'No patients are currently In-Progress. Use Call Next above to start a consultation.'
-                : hasCompleteSearch
-                  ? `${activeFiltered.length} of ${activePatients.length} In-Progress patient${activePatients.length === 1 ? '' : 's'} shown`
-                  : `${activePatients.length} In-Progress patient${activePatients.length === 1 ? '' : 's'}`}
-            </p>
-          </div>
-          <div className="field queue-console-search" style={{ marginBottom: 0, minWidth: 240 }}>
-            <label htmlFor="staff-complete-search">Search In-Progress Patients</label>
-            <div className="staff-queue-search-row" role="search">
-              <input
-                id="staff-complete-search"
-                type="search"
-                value={completeSearch}
-                onChange={(e) => setCompleteSearch(e.target.value)}
-                placeholder="Token #, name, phone or specialty"
-                aria-label="Search in-progress patients to mark complete"
-                autoComplete="off"
-                inputMode="search"
-              />
-              {completeSearch && (
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => setCompleteSearch('')}
-                  aria-label="Clear active consultation search"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {activePatients.length === 0 ? (
-          <p className="small muted" style={{ margin: 0 }}>
-            No patients are currently In-Progress. Started consultations will appear here with a Mark Completed action.
-          </p>
-        ) : activeFiltered.length === 0 ? (
-          <p className="small muted" style={{ margin: 0 }}>
-            No In-Progress patients match this search. Try another token, name, phone number or specialty.
-          </p>
-        ) : (
-          <div className="active-complete-grid">
-            {activeFiltered.map((p) => {
-              const slot = slots.find((s) => s.id === p.slotId);
-              return (
-                <div className="active-complete-card" key={p.id}>
-                  <div>
-                    <div className="active-complete-top">
-                      <span className="eyebrow">Token #{p.token}</span>
-                      <StatusBadge status={p.status} label={statusLabels[p.status] || p.status} />
-                    </div>
-                    <h4>{p.name}</h4>
-                    <p className="small muted">
-                      {specialtyShortList(p)} · {slot ? slot.label : p.slotLabel || '—'} · {p.phone}
-                    </p>
-                    <p className="small muted">
-                      In consultation for {formatElapsed(p.calledAt, now)}
-                    </p>
-                  </div>
-                  <div className="row-actions">
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={busy}
-                      onClick={() => patientAction(p, 'complete')}
-                    >
-                      Mark Completed
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      disabled={busy}
-                      onClick={() => patientAction(p, 'absent')}
-                    >
-                      Mark Absent
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-gold btn-sm"
-                      disabled={busy}
-                      onClick={() => patientAction(p, 'recall')}
-                    >
-                      Resend Turn Call
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
