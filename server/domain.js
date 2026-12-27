@@ -664,6 +664,15 @@ export function buildPublicStatus(state) {
   const activeIds = current ? patientSpecialtyIds(current) : [];
   const activeShorts = activeIds.map((id) => (specialtyById(id) || {}).short || id);
   const activeDoctors = activeIds.map((id) => (specialtyById(id) || {}).doctor).filter(Boolean);
+  const publicPatients = [...patients]
+    .sort((a, b) => Number(a.token) - Number(b.token))
+    .map((patient) => ({
+      token: patient.token,
+      maskedName: maskName(patient.name),
+      specialtyIds: patientSpecialtyIds(patient),
+      specialtyLabel: patientSpecialtiesLabel(patient),
+      status: patient.status || 'waiting',
+    }));
 
   return {
     publicView: state.publicView,
@@ -686,6 +695,7 @@ export function buildPublicStatus(state) {
         }
       : null,
     specialties,
+    patients: publicPatients,
     currentSlotLabel: allSlotsFull ? null : busiest ? busiest.label : null,
     generatedAt: new Date().toISOString(),
   };

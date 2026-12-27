@@ -941,18 +941,21 @@ export function LiveQueuePage({ event: eventProp, state: stateProp }) {
   const [search, setSearch] = useState('');
   const event = eventProp || boot?.event || FALLBACK_EVENT;
   const state = stateProp || boot?.state || null;
-  const rawQuery = search.trim();
-  const publicPatients = Array.isArray(status?.patients) ? status.patients : [];
-  const filteredPatients = filterQueuePatients(publicPatients, rawQuery);
 
-  return <span aria-hidden="true" style={{ display: 'none' }} />;
+  return (
+    <LiveQueueStatusView
+      event={event}
+      state={state}
+      status={status}
+      error={error}
+      loading={loading}
+      refresh={refresh}
+      search={search}
+      setSearch={setSearch}
+    />
+  );
 }
 
-export function LiveQueuePageFull({ event: eventProp, state: stateProp }) {
-  return null;
-}
-
-/* ---------- Live queue status (continued) ---------- */
 function LiveQueueStatusView({ event, state, status, error, loading, refresh, search, setSearch }) {
   const rawQuery = search.trim();
   const publicPatients = Array.isArray(status?.patients) ? status.patients : [];
@@ -1004,6 +1007,68 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
                   <span className="stat-value">{status.progressPercent}%</span>
                   <span className="stat-note">completed out of registered</span>
                 </div>
+              </div>
+
+              <div className="card queue-search-card">
+                <div className="queue-search-head">
+                  <div>
+                    <h3>Find Patient Queue Status</h3>
+                    <p className="small muted" style={{ marginBottom: 0 }}>
+                      Search by token number or masked patient name to see the current queue status.
+                    </p>
+                  </div>
+                  {rawQuery && (
+                    <span className="badge badge-gold" role="status">
+                      {filteredPatients.length} of {publicPatients.length} found
+                    </span>
+                  )}
+                </div>
+                <div className="queue-search-row" role="search">
+                  <input
+                    id="live-queue-search"
+                    type="search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Token number or masked name (e.g. #12 or A___a)"
+                    aria-label="Search live queue status"
+                    autoComplete="off"
+                    inputMode="search"
+                  />
+                  {search && (
+                    <button type="button" className="btn btn-outline btn-sm queue-search-clear" onClick={() => setSearch('')}>
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {rawQuery && (
+                  <div className="queue-search-results" role="status" aria-live="polite">
+                    {filteredPatients.length === 0 ? (
+                      <p className="small muted queue-search-empty">
+                        No patient found for “{rawQuery}”. Check the token number or masked name and try again.
+                      </p>
+                    ) : (
+                      <ul className="queue-search-list">
+                        {filteredPatients.map((patient) => (
+                          <li className="queue-search-item" key={`${patient.token}-${patient.maskedName}`}>
+                            <span className="queue-search-token">#{patient.token}</span>
+                            <div className="queue-search-patient">
+                              <strong>{patient.maskedName}</strong>
+                              <span className="small muted">{patient.specialtyLabel || '—'}</span>
+                            </div>
+                            <span className={`badge badge-${patient.status || 'waiting'}`}>
+                              {QUEUE_STATUS_LABELS[patient.status] || patient.status || 'Waiting'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+                {!rawQuery && publicPatients.length > 0 && (
+                  <p className="small muted queue-search-hint">
+                    Tip: use the token number from your registration confirmation, or the masked name shown on the queue display.
+                  </p>
+                )}
               </div>
 
               <div className="card" style={{ marginBottom: 18 }}>
@@ -1084,7 +1149,8 @@ function LiveQueueStatusView({ event, state, status, error, loading, refresh, se
 
               <p className="small muted" style={{ marginTop: 14, marginBottom: 0 }}>
                 Patient names are masked for privacy (first and last letter shown) while token numbers are displayed
-                openly. This page auto-refreshes every 5 seconds · Last updated {formatTime(status.generatedAt)}.
+                openly. Search matches token numbers and these masked names only. This page auto-refreshes every 5
+                seconds · Last updated {formatTime(status.generatedAt)}.
               </p>
             </>
           )}
